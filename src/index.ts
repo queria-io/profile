@@ -50,10 +50,13 @@ const readCodes = async (request: Request): Promise<string[] | null> => {
 
 type Coordinates = { lat: number; lng: number };
 
+/** 10 進の小数。Number() は "0x24" や "1e1" も数値にするので、文字列はこの形だけを受ける */
+const DECIMAL = /^\s*[+-]?(\d+(\.\d*)?|\.\d+)\s*$/;
+
 /** 緯度・経度。数値で範囲に収まれば小数 6 桁 (約 10cm) に丸めて返す */
 const coordinates = (lat: unknown, lng: unknown): Coordinates | null => {
   const [y, x] = [lat, lng].map((v) =>
-    typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN,
+    typeof v === "number" ? v : typeof v === "string" && DECIMAL.test(v) ? Number(v) : NaN,
   );
   return Number.isFinite(y) && Number.isFinite(x) && Math.abs(y) <= 90 && Math.abs(x) <= 180
     ? { lat: Math.round(y * 1e6) / 1e6, lng: Math.round(x * 1e6) / 1e6 }
@@ -86,9 +89,12 @@ const points = async (request: Request, env: Env, key: string | undefined, log: 
     const results = await Promise.all(
       list.map((p) => {
         const c = coordinates((p as Partial<Coordinates>)?.lat, (p as Partial<Coordinates>)?.lng);
-        return c
-          ? findPoint(env, c.lng, c.lat, log)
-          : { point: p, error: { code: "invalid_point", message: INVALID_POINT } };
+        if (!c) return { point: p, error: { code: "invalid_point", message: INVALID_POINT } };
+        // 1 点の読み出しの失敗で、ほかの点の結果まで 500 にしない
+        return findPoint(env, c.lng, c.lat, log).catch((e: unknown) => {
+          console.error(e);
+          return { point: c, error: { code: "internal", message: "サーバーで問題が起きました" } };
+        });
       }),
     );
     return json({ results });

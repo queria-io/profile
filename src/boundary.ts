@@ -11,6 +11,7 @@ import {
 } from "pmtiles";
 
 import { contains } from "./geometry";
+import { type ReadLog } from "./parquet";
 
 type Level = "prefecture" | "city" | "small_area";
 
@@ -63,6 +64,7 @@ class R2Source implements Source {
   constructor(
     private readonly bucket: R2Bucket,
     private readonly key: string,
+    private readonly log: ReadLog,
   ) {}
 
   getKey(): string {
@@ -76,19 +78,16 @@ class R2Source implements Source {
     });
     if (!object) throw new Error(`not found: ${this.key}`);
     if (!("body" in object)) throw new EtagMismatch();
-    return { data: await object.arrayBuffer(), etag: object.etag } satisfies RangeResponse;
+    const data = await object.arrayBuffer();
+    this.log.reads += 1;
+    this.log.bytes += data.byteLength;
+    return { data, etag: object.etag } satisfies RangeResponse;
   }
 }
 
-// ヘッダとディレクトリは isolate の中で使い回す。問い合わせごとに読み直すと R2 の往復が増える
+// ヘッダとディレクトリは isolate の中で使い回す。問い合わせごとに読み直すと R2 の往復が増える。
+// キャッシュはファイルのキーで引くので、PMTiles は問い合わせごとに作り、読んだ回数をその問い合わせの log に数える
 const cache = new ResolvedValueCache(25, undefined);
-const archives = new Map<string, PMTiles>();
-
-const archive = (bucket: R2Bucket, key: string): PMTiles => {
-  const found = archives.get(key) ?? new PMTiles(new R2Source(bucket, key), cache);
-  archives.set(key, found);
-  return found;
-};
 
 /**
  * 点の入る都道府県・市区町村・小地域。小地域のコードは頭 5 桁が市区町村、頭 2 桁が都道府県なので、
@@ -99,10 +98,12 @@ export const resolveAreas = async (
   key: string,
   lng: number,
   lat: number,
+  log: ReadLog,
 ): Promise<Areas> => {
+  const archive = new PMTiles(new R2Source(bucket, key, log), cache);
   const at = async (level: Level) => {
     const t = tilePoint(lng, lat, LEVEL_ZOOM[level]);
-    const tile = (await archive(bucket, key).getZxy(t.z, t.x, t.y))?.data;
+    const tile = (await archive.getZxy(t.z, t.x, t.y))?.data;
     return tile ? codeAt(tile, level, t.fx, t.fy) : null;
   };
   const small = await at("small_area");

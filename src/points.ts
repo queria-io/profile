@@ -87,7 +87,7 @@ const containing = async (
     )
   ).filter((r) => contains(r.geometry as Geometry, lng, lat));
 
-// 収録している地域の表は小さい (数千行) ので、丸ごと読んでバージョンごとに覚える
+// 収録している地域の表は小さい (数千行) ので、丸ごと読んで最新のバージョンの分だけ覚える
 const coverages = new Map<string, Promise<Map<string, Set<string>>>>();
 
 const coverageOf = (bucket: R2Bucket, index: Index, log: ReadLog) => {
@@ -101,6 +101,8 @@ const coverageOf = (bucket: R2Bucket, index: Index, log: ReadLog) => {
       return m.set(layer, (m.get(layer) ?? new Set<string>()).add(String(r.area_code)));
     }, new Map<string, Set<string>>()),
   );
+  // 読むのは main が指すバージョンだけなので、前のバージョンの分は捨てる
+  coverages.clear();
   coverages.set(ref.key, loaded);
   loaded.catch(() => coverages.delete(ref.key));
   return loaded;
@@ -166,7 +168,7 @@ export const findPoint = async (env: PointEnv, lng: number, lat: number, log: Re
   const bucket = env.DATA;
   const [index, areas] = await Promise.all([
     loadIndex(bucket, env.POINT_PROFILE_SOURCE),
-    resolveAreas(env.BOUNDARIES, `boundaries/${env.BOUNDARY_TILES_FILE}`, lng, lat),
+    resolveAreas(env.BOUNDARIES, `boundaries/${env.BOUNDARY_TILES_FILE}`, lng, lat, log),
   ]);
   const [coverage, districts, zones, landslides, liquefaction] = await Promise.all([
     coverageOf(bucket, index, log),

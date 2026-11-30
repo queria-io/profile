@@ -46,7 +46,7 @@
   - `source` は Queria のテーブル名 (`<dataset>.<schema>.<table>`)。利用者は同じテーブルを SQL で引いて確かめられる
 - `dataset.version` は読んだ FDL のバージョン。同じバージョンを指定して SQL で再現できる
 - 値が無い指標は `value: null` で返し、キーは省かない。項目の有無で分岐させないため
-- バッチは入力の順に並べ、見つからないキーは `{"code": "...", "error": {"code": "not_found", ...}}` の要素にする。1 件の不正で全体を失敗させない
+- バッチは入力の順に並べ、見つからないキーは `{"code": "...", "error": {"code": "not_found", ...}}` の要素にする。1 件の不正で全体を失敗させない。地点のバッチは、不正な座標を `invalid_point`、読み出しに失敗した点を `internal` の要素にする
 
 ## 地点の属性 (`/v1/points`)
 
@@ -124,7 +124,7 @@
 ## Worker
 
 - Cloudflare Workers の 1 本 (queria-profile) で、profile.queria.io で受ける。DuckDB もデータベースも使わない
-- 匿名で呼べる。地点のバッチは 1 地点で R2 を 10 回ほど読むので、上限を 20 件にする。IP ごとの回数の上限 (Rate Limiting のバインディング) は費用を守るためのもので、ふつうの使い方では当たらない高さにする
+- 匿名で呼べる。地点のバッチは 1 地点で R2 を 10 回ほど読む (境界タイルの読み出しも含めてログの `reads` に数える) ので、上限を 20 件にする。IP ごとの回数の上限 (Rate Limiting のバインディング) は費用を守るためのもので、ふつうの使い方では当たらない高さにする
 - CORS は全開 (`Access-Control-Allow-Origin: *`)。cookie を読まない
 - area_profile・company_profile は別のリポジトリに置く。列・並び・ファイルの分け方はデータセットの `dbt_project.yml` が決めるので、片方を変えるときはもう片方も直す。point_profile はこの API だけが読む索引なので、このリポジトリの直下に置く
 
