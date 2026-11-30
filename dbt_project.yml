@@ -30,13 +30,10 @@ models:
         # 1 次メッシュ (mesh1_code=…/) ごとにファイルを分ける。DuckDB は分けて書くとき並列に書くと
         # 並びが崩れ、1 つのメッシュの行が多くの行グループに散るので、1 スレッドで書き、
         # 書き出しの区切りを行グループ (2,048 行) の倍数にして並びを保つ。
-        # 全国の浸水の区域は切ったあと約 3,000 万行・12GB あり、並べ替えと書き出しで一時ファイルを使う。
-        # メモリの上限を 5GB にし、書き終えた 1 次メッシュのファイルはすぐ閉じる。
-        # 浸水の表はほかの表より先に作る (ほかの表の SQL の先頭の depends_on)。ほかの表のあとに作ると、
-        # 同じ設定でも一時ファイルを使わずに上限に達して止まった
+        # メモリの上限を 5GB にし、書き終えた 1 次メッシュのファイルはすぐ閉じる
         use_district: &by_mesh1
           +partitioned_by: mesh1_code
-          +pre-hook:
+          +pre-hook: &by_mesh1_settings
             - "SET threads = 1"
             - "SET partitioned_write_flush_threshold = 491520"
             - "SET memory_limit = '5GB'"
@@ -46,6 +43,10 @@ models:
             - "RESET partitioned_write_flush_threshold"
             - "RESET memory_limit"
             - "RESET partitioned_write_max_open_files"
-        inundation: *by_mesh1
         liquefaction: *by_mesh1
         landslide: *by_mesh1
+        # 浸水は緯度の帯ごとに INSERT を重ねるので、設定を戻すのはモデルの post-hook の最後
+        # (models/main/mart/inundation.sql) に、INSERT のあとに並べて書く
+        inundation:
+          +partitioned_by: mesh1_code
+          +pre-hook: *by_mesh1_settings
