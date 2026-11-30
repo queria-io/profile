@@ -35,6 +35,8 @@ ST_MakeEnvelope(100 + ({{ j }}) / 80, ({{ i }}) / 120, 100 + (({{ j }}) + 1) / 8
   1 つのメッシュに収まる多角形は切らずにそのまま残す。relation は geometry 列を持つ表 (ref か CTE の名前)。
   CTE を続けて書いてから SELECT を出すので、呼ぶ側は WITH <relation> AS (...), の後ろに置く。
 
+  マルチポリゴンと GeometryCollection は多角形ごとに分け、多角形でない部分は捨てる。ST_Subdivide は
+  GeometryCollection を受けず、失敗すると接続ごと使えなくなるため。
   頂点の多い多角形は、先に頂点 1,024 個以下の部分に分けてから切る。分けないと、多くのメッシュにまたがる
   大きな多角形 (洪水の区域など) を、メッシュの数だけ複製してから切ることになり、メモリが足りなくなる。
   部分を合わせた範囲は元の多角形と同じなので、点を含むかどうかの結果は変わらない
@@ -49,9 +51,13 @@ bounds AS (
     {{ mesh_j('ST_XMin(geometry)') }} AS j0,
     {{ mesh_j('ST_XMax(geometry)') }} AS j1
   FROM (
-    SELECT * EXCLUDE (geometry), unnest(ST_Dump(ST_Subdivide(geometry, 1024))).geom AS geometry
-    FROM {{ relation }}
-    WHERE geometry IS NOT NULL AND NOT ST_IsEmpty(geometry)
+    SELECT * EXCLUDE (part), unnest(ST_Dump(ST_Subdivide(part, 1024))).geom AS geometry
+    FROM (
+      SELECT * EXCLUDE (geometry), unnest(ST_Dump(geometry)).geom AS part
+      FROM {{ relation }}
+      WHERE geometry IS NOT NULL AND NOT ST_IsEmpty(geometry)
+    )
+    WHERE ST_GeometryType(part) = 'POLYGON'
   )
 ),
 cells AS (
