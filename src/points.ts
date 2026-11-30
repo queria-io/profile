@@ -85,19 +85,27 @@ const containing = async (
     await rowsOf(index, table, "mesh_code", [mesh3Code(lng, lat)], [...columns, "geometry"], log)
   ).filter((r) => contains(r.geometry as Geometry, lng, lat));
 
+/** 区域の層ごとの、収録している地域とその時点 (地域コード → as_of) */
+type Coverage = Map<string, Map<string, string | null>>;
+
 // 収録している地域の表は小さい (数千行) ので、丸ごと読んで最新のバージョンの分だけ覚える
-const coverages = new Map<string, Promise<Map<string, Set<string>>>>();
+const coverages = new Map<string, Promise<Coverage>>();
+
+/** 同じ地域に 2 行あるとき (政令指定都市の区) は新しい方の時点 */
+const later = (a: string | null | undefined, b: string | null) =>
+  a === undefined || a === null ? b : b === null || a >= b ? a : b;
 
 const coverageOf = (index: Index, log: ReadLog) => {
   const ref = filesOf(index, "main.coverage")[0];
-  if (!ref) return Promise.resolve(new Map<string, Set<string>>());
+  if (!ref) return Promise.resolve<Coverage>(new Map());
   const hit = coverages.get(ref.key);
   if (hit) return hit;
   const loaded = readAll<Row>(index, ref, log).then((rows) =>
-    rows.reduce((m, r) => {
-      const layer = String(r.layer);
-      return m.set(layer, (m.get(layer) ?? new Set<string>()).add(String(r.area_code)));
-    }, new Map<string, Set<string>>()),
+    rows.reduce<Coverage>((m, r) => {
+      const areas = m.get(String(r.layer)) ?? new Map<string, string | null>();
+      const code = String(r.area_code);
+      return m.set(String(r.layer), areas.set(code, later(areas.get(code), text(r.as_of))));
+    }, new Map()),
   );
   // 読むのは main が指すバージョンだけなので、前のバージョンの分は捨てる
   coverages.clear();
@@ -117,17 +125,20 @@ const COVERAGE_BY: Record<string, "city_code" | "prefecture_code" | null> = {
   flood: null,
 };
 
-const isCovered = (
-  coverage: Map<string, Set<string>>,
+/**
+ * 区域の外の点の収録と時点。収録している地域なら covered は true で、as_of はその地域のデータの時点。
+ * 収録していない地域なら false、地域で収録を数えられない層 (洪水) なら null で、どちらも as_of は null
+ */
+const coverageAt = (
+  coverage: Coverage,
   layer: string,
   areas: Areas,
-  found: boolean,
-): boolean | null => {
-  if (found) return true;
+): { covered: boolean | null; as_of: string | null } => {
   const by = COVERAGE_BY[layer];
-  if (!by) return null;
+  if (!by) return { covered: null, as_of: null };
   const code = areas[by];
-  return code === null ? false : (coverage.get(layer)?.has(code) ?? false);
+  const listed = code === null ? undefined : coverage.get(layer)?.get(code);
+  return listed === undefined ? { covered: false, as_of: null } : { covered: true, as_of: listed };
 };
 
 /** 浸水深の下限 (無い区分は 0) の大きい順。同じなら上限 (無い区分は上限なし) の大きい順 */
@@ -206,15 +217,12 @@ export const findPoint = async (env: PointEnv, lng: number, lat: number, log: Re
   // 用途地域は重ならない。境界の上の点などで 2 つ当たったときは並びの先頭 (コードの小さい方)
   const district = districts[0];
   const liquefactionRow = liquefaction[0];
+  // 点を含む行があれば、covered は true で as_of はその行の時点。無ければ収録している地域の表で決める
   const item = <T>(layer: keyof typeof SOURCES, value: T, as_of: unknown): Item<T> => ({
     value,
-    covered: isCovered(
-      coverage,
-      layer,
-      areas,
-      value !== null && !(Array.isArray(value) && value.length === 0),
-    ),
-    as_of: text(as_of),
+    ...(value !== null && !(Array.isArray(value) && value.length === 0)
+      ? { covered: true, as_of: text(as_of) }
+      : coverageAt(coverage, layer, areas)),
     source: SOURCES[layer],
   });
   const deepest = (hazard: Hazard) => zones.filter((r) => r.hazard === hazard).sort(deeper)[0];
@@ -257,6 +265,7 @@ export const findPoint = async (env: PointEnv, lng: number, lat: number, log: Re
         : null,
       // 全国の 250m メッシュを収録している。行が無いのは評価していない場所 (海など)
       covered: liquefactionRow !== undefined,
+      // 元のテーブルに時点の列が無く、説明にも作成の時点が書かれていない (DESIGN.md)
       as_of: null,
       source: SOURCES.liquefaction,
     },

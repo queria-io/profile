@@ -78,7 +78,7 @@
     "storm_surge": { "value": { "depth_label": "5m以上10m未満", "depth_min_m": 5, "depth_max_m": 10 }, "covered": true, "as_of": "2023", "source": "nlftp.hazard.storm_surge_inundation" },
     "tsunami": { "value": null, "covered": false, "as_of": null, "source": "nlftp.hazard.tsunami_inundation" }
   },
-  "landslide": { "value": [], "covered": true, "as_of": null, "source": "nlftp.hazard.landslide_hazard_area" },
+  "landslide": { "value": [], "covered": true, "as_of": "2025", "source": "nlftp.hazard.landslide_hazard_area" },
   "liquefaction": {
     "value": { "mesh_code": "5339461644", "landform": "埋立地", "liquefaction_level": 5, "liquefaction_note": "液状化しやすい" },
     "covered": true, "as_of": null, "source": "reinfolib.disaster.mart_liquefaction_tendency"
@@ -92,7 +92,11 @@
 - 収録は `coverage` の表 (用途地域・内水は市区町村、高潮・津波・土砂災害は都道府県) と、点の市区町村・都道府県で判定する。点の市区町村・都道府県は、ジオコーダーの逆引きと同じ境界タイル (R2 の `queria-assets` の `boundaries/`) を同じ読み方で読んで出す (`src/boundary.ts`)。応答には出さない (地域コードはジオコーダーの役目)
 - 浸水は種類ごとに、点を含む区域のうち浸水深の下限の最も大きいものを返す。洪水は河川ごとに区域が重なるので、河川ごとの浸水深も深い順に `rivers` で返す
 - 土砂災害は警戒区域と特別警戒区域が重なるので、点を含む区域を全部返す
-- 範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えない (元のテーブルの説明と同じ)
+- `as_of` は元のデータの年度。点を含む区域があればその行の年度、区域の外なら `coverage` の表の、その地域のデータの年度を返す。区域の外という結果も、その年度のデータで判定したものだから
+  - 用途地域は令和 7 年度の都市計画決定 GIS データで 2025。洪水 (A31a) と土砂災害 (A33) は国土数値情報の 2025 年度版で 2025。内水 (A51)・高潮 (A49)・津波 (A40) は地域ごとに整備年度が違うので、元のテーブルの `data_year` (区域の外なら地域ごとの最新)
+  - 液状化は null。元のテーブル (`reinfolib.disaster.mart_liquefaction_tendency`) に時点の列が無く、説明にも作成・公開の時点が書かれていないため。元のデータセットに時点が入ったら `coverage` と同じく列で持つ
+  - 洪水の区域の外は null。洪水は地域で収録を数えられず (`covered` が null)、区域の外と判定できないため
+- 範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えない (元のテーブルの説明と同じ)。仕様書の全体の説明と `/v1/points`・`/v1/points/batch` の説明に書く。応答には注記の項目を置かない。毎回同じ文を返すだけで、表示する側が載せるのは出典 (`source.attribution`) と同じく仕様書の案内に従うため
 - 標高は元のデータセットが無いので、取り込んでから足す
 
 ### 索引 (`queria/point_profile`)
