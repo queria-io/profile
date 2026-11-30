@@ -1,5 +1,6 @@
 // プロファイル API (DESIGN.md)。地域コード・法人番号から、area_profile・company_profile の 1 行を返す。
 // 座標からは、その地点の属性を point_profile から返す。匿名で呼べる。回数の上限は IP ごと
+import { DOCS_HTML, openapi } from "./openapi";
 import { type ReadLog } from "./parquet";
 import { findPoint, type PointEnv } from "./points";
 import { findAreas, findCompanies } from "./profile";
@@ -38,7 +39,11 @@ const single = <T extends { code: string }>(
   found: T | { code: string; error: { code: string; message: string } },
 ) =>
   "error" in found
-    ? error(found.error.code === "invalid_code" ? 400 : 404, found.error.code, found.error.message)
+    ? error(
+        found.error.code === "invalid_request" ? 400 : 404,
+        found.error.code,
+        found.error.message,
+      )
     : json(Object.fromEntries(Object.entries(found).filter(([k]) => k !== "code")));
 
 /** バッチの本文 ({ "codes": [...] }) を読む。不正なら null */
@@ -79,17 +84,17 @@ const points = async (request: Request, env: Env, key: string | undefined, log: 
     if (!list) {
       return error(
         400,
-        "invalid_body",
+        "invalid_request",
         '本文は {"points": [{"lat": 0, "lng": 0}]} の形にしてください',
       );
     }
     if (list.length > MAX_POINT_BATCH) {
-      return error(400, "too_many_points", `1 回に ${MAX_POINT_BATCH} 件までです`);
+      return error(400, "invalid_request", `1 回に ${MAX_POINT_BATCH} 件までです`);
     }
     const results = await Promise.all(
       list.map((p) => {
         const c = coordinates((p as Partial<Coordinates>)?.lat, (p as Partial<Coordinates>)?.lng);
-        if (!c) return { point: p, error: { code: "invalid_point", message: INVALID_POINT } };
+        if (!c) return { point: p, error: { code: "invalid_request", message: INVALID_POINT } };
         // 1 点の読み出しの失敗で、ほかの点の結果まで 500 にしない
         return findPoint(env, c.lng, c.lat, log).catch((e: unknown) => {
           console.error(e);
@@ -103,12 +108,21 @@ const points = async (request: Request, env: Env, key: string | undefined, log: 
   if (request.method !== "GET") return error(405, "method_not_allowed", "GET で呼んでください");
   const params = new URL(request.url).searchParams;
   const c = coordinates(params.get("lat"), params.get("lng"));
-  if (!c) return error(400, "invalid_point", INVALID_POINT);
+  if (!c) return error(400, "invalid_request", INVALID_POINT);
   return json(await findPoint(env, c.lng, c.lat, log));
 };
 
+const DOCS_CACHE = { "cache-control": "public, max-age=3600" };
+
 const route = async (request: Request, env: Env, log: ReadLog): Promise<Response> => {
   const { pathname } = new URL(request.url);
+  if (pathname === "/openapi.json") return json(openapi, 200, DOCS_CACHE);
+  if (pathname === "/docs") {
+    return new Response(DOCS_HTML, {
+      headers: { "content-type": "text/html; charset=utf-8", ...DOCS_CACHE },
+    });
+  }
+  if (pathname === "/") return Response.redirect(new URL("/docs", request.url).toString(), 302);
   const [, v1, kind, key, ...rest] = pathname.split("/");
   if (v1 === "v1" && kind === "points" && rest.length === 0) {
     return points(request, env, key || undefined, log);
@@ -121,9 +135,10 @@ const route = async (request: Request, env: Env, log: ReadLog): Promise<Response
   if (key === "batch") {
     if (request.method !== "POST") return error(405, "method_not_allowed", "POST で呼んでください");
     const codes = await readCodes(request);
-    if (!codes) return error(400, "invalid_body", '本文は {"codes": ["..."]} の形にしてください');
+    if (!codes)
+      return error(400, "invalid_request", '本文は {"codes": ["..."]} の形にしてください');
     if (codes.length > MAX_BATCH) {
-      return error(400, "too_many_codes", `1 回に ${MAX_BATCH} 件までです`);
+      return error(400, "invalid_request", `1 回に ${MAX_BATCH} 件までです`);
     }
     const index = await loadIndex(env.DATA, source);
     return json({ results: await find(env.DATA, index, codes, log) });
