@@ -33,7 +33,11 @@ ST_MakeEnvelope(100 + ({{ j }}) / 80, ({{ i }}) / 120, 100 + (({{ j }}) + 1) / 8
 {#
   多角形を 3 次メッシュで切り分ける。1 行が 1 つのメッシュの中の部分になり、mesh_code と geometry を持つ。
   1 つのメッシュに収まる多角形は切らずにそのまま残す。relation は geometry 列を持つ表 (ref か CTE の名前)。
-  CTE を続けて書いてから SELECT を出すので、呼ぶ側は WITH <relation> AS (...), の後ろに置く
+  CTE を続けて書いてから SELECT を出すので、呼ぶ側は WITH <relation> AS (...), の後ろに置く。
+
+  頂点の多い多角形は、先に頂点 1,024 個以下の部分に分けてから切る。分けないと、多くのメッシュにまたがる
+  大きな多角形 (洪水の区域など) を、メッシュの数だけ複製してから切ることになり、メモリが足りなくなる。
+  部分を合わせた範囲は元の多角形と同じなので、点を含むかどうかの結果は変わらない
 #}
 {% macro clip_to_mesh(relation, columns) %}
 bounds AS (
@@ -44,8 +48,11 @@ bounds AS (
     {{ mesh_i('ST_YMax(geometry)') }} AS i1,
     {{ mesh_j('ST_XMin(geometry)') }} AS j0,
     {{ mesh_j('ST_XMax(geometry)') }} AS j1
-  FROM {{ relation }}
-  WHERE geometry IS NOT NULL AND NOT ST_IsEmpty(geometry)
+  FROM (
+    SELECT * EXCLUDE (geometry), unnest(ST_Dump(ST_Subdivide(geometry, 1024))).geom AS geometry
+    FROM {{ relation }}
+    WHERE geometry IS NOT NULL AND NOT ST_IsEmpty(geometry)
+  )
 ),
 cells AS (
   SELECT * EXCLUDE (i0, i1, j0, j1), i0 = i1 AND j0 = j1 AS whole, unnest(range(i0, i1 + 1)) AS i, j0, j1
