@@ -175,7 +175,7 @@ export type PointProfile = Awaited<ReturnType<typeof findPoint>>;
 /** 1 地点の属性 */
 export const findPoint = async (env: PointEnv, lng: number, lat: number, log: ReadLog) => {
   const [index, areas] = await Promise.all([
-    loadIndex(storeAt(env), env.POINT_PROFILE_SOURCE),
+    loadIndex(storeAt(env), env.POINT_PROFILE_SOURCE, env.waitUntil),
     resolveAreas(env.BOUNDARIES, `boundaries/${env.BOUNDARY_TILES_FILE}`, lng, lat, log),
   ]);
   const [coverage, districts, zones, landslides, liquefaction] = await Promise.all([

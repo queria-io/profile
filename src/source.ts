@@ -5,9 +5,9 @@
 import {
   type DataFile,
   httpStore,
-  open,
+  openRef,
   r2Store,
-  refreshing,
+  type Ref,
   type Store,
   tableFiles,
   tableNames,
@@ -25,6 +25,8 @@ export type DataEnv = {
   DATA_URL?: string;
   GATEWAY?: Fetcher;
   DATA?: R2Bucket;
+  /** 応答のあとも裏の処理を続ける (ctx.waitUntil) */
+  waitUntil?: (p: Promise<unknown>) => void;
 };
 
 export const storeAt = ({ DATA_URL: base, GATEWAY: gateway, DATA: bucket }: DataEnv): StoreAt => {
@@ -68,32 +70,45 @@ const fromManifest = async (at: StoreAt, key: string): Promise<Index> => {
   return { version: m.version, store, tables: Object.fromEntries(tables) };
 };
 
-const load = async (at: StoreAt, source: string): Promise<Index> => {
-  if (source.endsWith(".json")) return fromManifest(at, source);
-  const store = at(source);
-  const version = await open(store, "refs/heads/main");
-  return {
-    version: version.record.id,
-    store,
-    tables: Object.fromEntries(tableNames(version).map((t) => [t, tableFiles(version, t) ?? []])),
-  };
-};
-
-/** 読む先を覚えておく時間。Sync のあと、遅くともこれだけたてば新しいバージョンを読む */
-const TTL_MS = 5 * 60 * 1000;
-const loaders = new Map<string, () => Promise<Index>>();
+const manifests = new Map<string, Promise<Index>>();
+const mains = new Map<string, { ref: Ref; last?: { id: string; index: Index } }>();
 
 /**
- * 置き場のファイル一覧。問い合わせのたびに R2 を読まないよう、TTL_MS のあいだ覚えておく。
- * 読み直しに失敗したら前の一覧を使い続ける (refs を読めない一時の失敗で止めない)
+ * 置き場の索引のファイル一覧。覚えている refs/heads/main のバージョンですぐ答え、refs は waitUntil で裏で読み直す。
+ * Sync で main が進めば次の問い合わせから新しいバージョンを読み、読み直しに失敗したら前の一覧を使い続ける。
+ * 目録 (….json) はテストで使い、中身は変わらないので isolate の中で 1 回だけ読む
  */
-export const loadIndex = (at: StoreAt, source: string): Promise<Index> => {
-  let loader = loaders.get(source);
-  if (!loader) {
-    loader = refreshing(() => load(at, source), TTL_MS, { onError: console.error });
-    loaders.set(source, loader);
+export const loadIndex = async (
+  at: StoreAt,
+  source: string,
+  waitUntil: (p: Promise<unknown>) => void = () => {},
+): Promise<Index> => {
+  if (source.endsWith(".json")) {
+    let found = manifests.get(source);
+    if (!found) {
+      const read = fromManifest(at, source);
+      read.catch(() => manifests.delete(source));
+      manifests.set(source, read);
+      found = read;
+    }
+    return found;
   }
-  return loader();
+  let entry = mains.get(source);
+  if (!entry) {
+    entry = { ref: openRef(at(source), "refs/heads/main") };
+    mains.set(source, entry);
+  }
+  const main = entry;
+  const v = await main.ref.current();
+  waitUntil(main.ref.refresh().catch(console.error));
+  if (main.last?.id === v.record.id) return main.last.index;
+  const index = {
+    version: v.record.id,
+    store: at(source),
+    tables: Object.fromEntries(tableNames(v).map((t) => [t, tableFiles(v, t) ?? []])),
+  };
+  main.last = { id: v.record.id, index };
+  return index;
 };
 
 /** テーブルのファイル。無いテーブルは空 */
