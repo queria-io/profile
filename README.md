@@ -22,6 +22,8 @@ curl -X POST https://profile.queria.io/v1/points/batch -d '{"points":[{"lat":36.
 
 ## 開発
 
+Queria が運用する profile.queria.io の API と地点の索引のソースです。
+
 ```bash
 pnpm install
 pnpm test        # vitest (Workers ランタイム)
