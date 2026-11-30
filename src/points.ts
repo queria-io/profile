@@ -5,11 +5,18 @@ import { type Areas, resolveAreas } from "./boundary";
 import { contains, type Geometry } from "./geometry";
 import { mesh3Code, mesh4Code } from "./mesh";
 import { findRows, type ReadLog, readAll } from "./parquet";
-import { type FileRef, filesOf, type Index, loadIndex, partitionFiles } from "./source";
+import {
+  type DataEnv,
+  type FileRef,
+  filesOf,
+  type Index,
+  loadIndex,
+  partitionFiles,
+  storeAt,
+} from "./source";
 
-export type PointEnv = {
-  DATA: R2Bucket;
-  /** point_profile の FDL のリポジトリ (「…/」) か目録 (「….json」)。src/source.ts */
+export type PointEnv = DataEnv & {
+  /** point_profile の置き場 (DATA_URL か DATA の下の FDL のリポジトリ「…/」) か目録 (「….json」)。src/source.ts */
   POINT_PROFILE_SOURCE: string;
   /** 境界タイルの置き場 (R2 の queria-assets)。geocoder の逆引きと同じファイル */
   BOUNDARIES: R2Bucket;
@@ -156,9 +163,8 @@ export type PointProfile = Awaited<ReturnType<typeof findPoint>>;
 
 /** 1 地点の属性 */
 export const findPoint = async (env: PointEnv, lng: number, lat: number, log: ReadLog) => {
-  const bucket = env.DATA;
   const [index, areas] = await Promise.all([
-    loadIndex(bucket, env.POINT_PROFILE_SOURCE),
+    loadIndex(storeAt(env), env.POINT_PROFILE_SOURCE),
     resolveAreas(env.BOUNDARIES, `boundaries/${env.BOUNDARY_TILES_FILE}`, lng, lat, log),
   ]);
   const [coverage, districts, zones, landslides, liquefaction] = await Promise.all([

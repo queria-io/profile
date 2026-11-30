@@ -30,8 +30,12 @@ export default defineConfig({
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
       // test/fixture/ (test/make-fixture.py) を R2 の fixture/ に置いて、目録から読む
+      // 本番は data.queria.io を GATEWAY で読む。テストは DATA_URL を空にして R2 の DATA を読む
       miniflare: {
+        r2Buckets: ["DATA"],
+        serviceBindings: { GATEWAY: () => new Response(null, { status: 404 }) },
         bindings: {
+          DATA_URL: "",
           AREA_PROFILE_SOURCE: "fixture/area_profile.json",
           COMPANY_PROFILE_SOURCE: "fixture/company_profile.json",
           POINT_PROFILE_SOURCE: "fixture/point_profile.json",

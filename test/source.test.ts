@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import files from "virtual:fixture";
 
 import { findRows } from "../src/parquet";
-import { filesOf, loadIndex } from "../src/source";
+import { filesOf, loadIndex, storeAt } from "../src/source";
 
 // 本番と同じ FDL のリポジトリの形 (fdl.json・refs・versions/<ID>/tables.json) を R2 に置いて、fdl-js で読めるか確かめる。
 // _tabledoc は説明を直すたびに削除ファイルができるが、読まないテーブルなので一覧の読み込みを止めない
@@ -46,7 +46,7 @@ beforeAll(async () => {
 
 describe("FDL のリポジトリ", () => {
   it("refs/heads/main が指すバージョンの tables.json からテーブルのファイルを引いて読む", async () => {
-    const index = await loadIndex(env.DATA, ROOT);
+    const index = await loadIndex(storeAt(env), ROOT);
     expect(index.version).toBe(ID);
     const [ref] = filesOf(index, "profile.city");
     const log = { reads: 0, bytes: 0 };
