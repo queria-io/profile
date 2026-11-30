@@ -44,11 +44,11 @@ describe("地点", () => {
       source: "reinfolib.urban_planning.mart_use_districts",
     });
     // 洪水は河川ごとに作られていて、収録を地域で判定できない
-    expect(body.inundation.flood).toMatchObject({ value: null, covered: null });
+    expect(body.inundation.flood).toMatchObject({ value: null, covered: null, as_of: null });
     // 茨城県は高潮の区域を収録していない
-    expect(body.inundation.storm_surge).toMatchObject({ value: null, covered: false });
-    // 茨城県は土砂災害の区域を収録していて、つくば駅は区域の外
-    expect(body.landslide).toMatchObject({ value: [], covered: true });
+    expect(body.inundation.storm_surge).toMatchObject({ value: null, covered: false, as_of: null });
+    // 茨城県は土砂災害の区域を収録していて、つくば駅は区域の外。時点は収録している地域の表から返す
+    expect(body.landslide).toMatchObject({ value: [], covered: true, as_of: "2025" });
     expect(body.liquefaction.value?.liquefaction_note).toEqual(expect.any(String));
     expect(body.source).toMatchObject({ dataset: "queria/point_profile", version: "fixture" });
     expect(body.source.attribution[0]).toContain("国土数値情報");
@@ -86,7 +86,7 @@ describe("地点", () => {
       value: { depth_label: "0.3m未満" },
       covered: true,
     });
-    expect(body.use_district).toMatchObject({ value: null, covered: true });
+    expect(body.use_district).toMatchObject({ value: null, covered: true, as_of: "2025" });
   });
 
   it("警戒区域と特別警戒区域が重なる点は両方を返す", async () => {

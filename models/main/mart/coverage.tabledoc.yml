@@ -15,3 +15,6 @@ columns:
   - name: area_code
     title: 地域コード
     description: 市区町村コード（5 桁）か都道府県コード（2 桁）
+  - name: as_of
+    title: 時点
+    description: その地域で区域のデータを作った年度。内水・高潮・津波は地域ごとの整備年度の最新、用途地域・土砂災害は版の年度（2025）

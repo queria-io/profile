@@ -5,6 +5,10 @@ import { CITY, COMPANY, type Indicator, SMALL } from "./indicators";
 /** API のバージョン。1.0.0 より前は互換性を約束しない */
 export const API_VERSION = "0.1.0";
 
+/** 地点の属性の使い方の注意。仕様書の全体の説明と /v1/points・/v1/points/batch の説明に書く */
+const POINT_NOTE =
+  "区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。";
+
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const nullable = (type: string, description?: string) => ({
   type: [type, "null"],
@@ -30,9 +34,10 @@ const ERRORS = {
 const indicators = (list: Indicator[]) =>
   object(Object.fromEntries(list.map((i) => [i.name, ref("Value")])));
 
-const batch = (item: string, key: object, max: number, description: string) => ({
+const batch = (item: string, key: object, max: number, description: string, note?: string) => ({
   post: {
     summary: description,
+    ...(note ? { description: note } : {}),
     requestBody: {
       required: true,
       content: { "application/json": { schema: object({ [item]: { ...key, maxItems: max } }) } },
@@ -70,7 +75,10 @@ const item = (value: object) =>
       "boolean",
       "true はデータの範囲内、false は範囲外 (収録していない地域)、null は判定できない",
     ),
-    as_of: nullable("string", "時点"),
+    as_of: nullable(
+      "string",
+      "時点 (年度)。点を含む区域があればその区域のデータの年度、区域の外なら収録している地域のデータの年度。収録していない・判定できないとき (covered が false か null) と、元のテーブルに時点が無いとき (液状化) は null",
+    ),
     source: { type: "string", description: "元のテーブル (<dataset>.<schema>.<table>)" },
   });
 
@@ -86,7 +94,7 @@ export const openapi = {
     title: "Queria Profile API",
     version: API_VERSION,
     description:
-      "地域コードか法人番号を渡すと、その地域・法人のよく使う指標を返します。座標を渡すと、その地点の用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。結果を公開するときは source.attribution を一緒に表示してください。",
+      "地域コードか法人番号を渡すと、その地域・法人のよく使う指標を返します。座標を渡すと、その地点の用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。結果を公開するときは source.attribution を一緒に表示してください。地点の属性の区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。",
   },
   servers: [{ url: "https://profile.queria.io" }],
   paths: {
@@ -132,6 +140,7 @@ export const openapi = {
     "/v1/points": {
       get: {
         summary: "地点の属性",
+        description: POINT_NOTE,
         parameters: [coordinate("lat", "緯度", 90), coordinate("lng", "経度", 180)],
         responses: { 200: json(ref("Point"), "地点の属性"), ...ERRORS },
       },
@@ -141,6 +150,7 @@ export const openapi = {
       { type: "array", items: object({ lat: { type: "number" }, lng: { type: "number" } }) },
       20,
       "地点の属性 (20 件まで)",
+      POINT_NOTE,
     ),
   },
   components: {
