@@ -21,6 +21,7 @@ type Profile = {
   area?: Record<string, unknown>;
   company?: Record<string, unknown>;
   indicators: Record<string, Value>;
+  source: { dataset: string; version: string; attribution: string[] };
 };
 
 describe("地域", () => {
@@ -35,6 +36,8 @@ describe("地域", () => {
       name: "つくば市",
       lg_code: "082201",
     });
+    expect(body.source).toMatchObject({ dataset: "queria/area_profile", version: "fixture" });
+    expect(body.source.attribution[0]).toContain("国勢調査");
     expect(body.indicators.population).toMatchObject({
       as_of: "2025",
       source: "e_stat.census.census_municipality_2025",
@@ -69,7 +72,7 @@ describe("地域", () => {
     expect((await get("/areas/99999")).status).toBe(404);
     const bad = await get("/areas/abc");
     expect(bad.status).toBe(400);
-    expect((await bad.json<{ error: { code: string } }>()).error.code).toBe("invalid_code");
+    expect((await bad.json<{ error: { code: string } }>()).error.code).toBe("invalid_request");
   });
 });
 
@@ -103,6 +106,8 @@ describe("法人", () => {
     expect(body.company).toMatchObject({ corporate_number: "1180301018771" });
     expect(body.indicators.is_listed.value).toBe(true);
     expect(body.indicators.average_annual_salary.source).toBe("edinet.main.mart_human_capital");
+    expect(body.source.dataset).toBe("queria/company_profile");
+    expect(body.source.attribution[0]).toContain("国税庁法人番号公表サイト");
   });
 
   it("13 桁でなければ 400、無ければ 404", async () => {

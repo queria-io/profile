@@ -37,16 +37,22 @@
     "population": { "value": 268832, "as_of": "2025", "source": "e_stat.census.census_municipality_2025" },
     "fiscal_capacity_index": { "value": 1.1, "as_of": "2024", "source": "e_stat.local_finance.fiscal_capacity" }
   },
-  "dataset": { "name": "queria/area_profile", "version": "01a1c830-…" }
+  "source": {
+    "dataset": "queria/area_profile",
+    "version": "01a1c830-…",
+    "attribution": ["出典：「国勢調査」（総務省統計局、令和2年・令和7年）、…を Queria が加工して作成"]
+  }
 }
 ```
 
 - 値ごとに `as_of` (時点) と `source` (元のテーブル) を付ける。統計ごとに時点が違い、並べただけでは比べ間違えるため
   - `as_of` は、データセットに時点の列 (`fiscal_year` など) があればその値、無ければ列の説明に書いた時点 (Worker の対応表)
   - `source` は Queria のテーブル名 (`<dataset>.<schema>.<table>`)。利用者は同じテーブルを SQL で引いて確かめられる
-- `dataset.version` は読んだ FDL のバージョン。同じバージョンを指定して SQL で再現できる
+- 応答の頂上の `source` は、ジオコーダー・法人名寄せ・場所の検索と同じ `{dataset, version, attribution}` の形にする。`dataset` は読んだデータセット (所有者/名前)、`version` は読んだ FDL のバージョンで、同じバージョンを指定して SQL で再現できる。`attribution` は元のデータの出典の表示で、結果を公開するときは一緒に表示してもらう (文言はデータセットの tabledoc.yml の出典と同じ、`src/attribution.ts`)
+- エラーの `code` は、ほかの API と同じく `invalid_request` (400、どの項目が悪いかは `message` に書く)・`not_found` (404)・`method_not_allowed` (405)・`rate_limited` (429)・`internal` (500)
+- 仕様書は `/openapi.json`、それを読むページは `/docs` (`src/openapi.ts`)。`/` は `/docs` へ転送する
 - 値が無い指標は `value: null` で返し、キーは省かない。項目の有無で分岐させないため
-- バッチは入力の順に並べ、見つからないキーは `{"code": "...", "error": {"code": "not_found", ...}}` の要素にする。1 件の不正で全体を失敗させない。地点のバッチは、不正な座標を `invalid_point`、読み出しに失敗した点を `internal` の要素にする
+- バッチは入力の順に並べ、見つからないキーは `{"code": "...", "error": {"code": "not_found", ...}}` の要素にする。1 件の不正で全体を失敗させない。地点のバッチは、不正な座標を `invalid_request`、読み出しに失敗した点を `internal` の要素にする
 
 ## 地点の属性 (`/v1/points`)
 
@@ -77,7 +83,7 @@
     "value": { "mesh_code": "5339461644", "landform": "埋立地", "liquefaction_level": 5, "liquefaction_note": "液状化しやすい" },
     "covered": true, "as_of": null, "source": "reinfolib.disaster.mart_liquefaction_tendency"
   },
-  "dataset": { "name": "queria/point_profile", "version": "…" }
+  "source": { "dataset": "queria/point_profile", "version": "…", "attribution": ["出典：「国土数値情報（…）」（国土交通省）、…を Queria が加工して作成"] }
 }
 ```
 
@@ -109,7 +115,7 @@
 
 ジオコーダー・法人名寄せと同じく、DuckDB もカタログも使わず、R2 の Parquet を Range で読む。
 
-- 読むファイルは、FDL のリポジトリの `refs/heads/main` が指すバージョンの `tables.json` から引く。毎月の Sync で main が進めば、デプロイなしで読む先が切り替わる。一覧は 5 分覚えておく
+- 読むファイルは、FDL のリポジトリの `refs/heads/main` が指すバージョンの `tables.json` から引く。読み方はジオコーダー・法人名寄せと同じく fdl-js (`@queria-io/fdl-js`) に任せ、FDL の形が変わっても fdl-js を上げれば読めるようにする。毎月の Sync で main が進めば、デプロイなしで読む先が切り替わる。一覧は 5 分覚えておき、読み直しに失敗したら前の一覧を使い続ける
 - データセット側で、テーブルをキーで分けて書き、行グループを小さくする。Worker は 1 件の問い合わせで、フッター 1 回と行グループ 1 つだけを読む
 
 | テーブル | ファイルの分け方 | 行グループ | 1 ファイルの行数 |
@@ -118,13 +124,21 @@
 | `area_profile.profile.city` | 分けない | 既定 | 約 1,900 (丸ごと読む) |
 | `company_profile.profile.company` | 法人番号の下 3 桁 (`shard=123/`) | 2,048 行 | 約 5,000 |
 
-- 表はまるごと作り直す。削除ファイルがあると、Parquet だけを読む Worker が消えた行を返すので、`tables.json` に削除か列の改名が載っているテーブルは読まずにエラーにする (法人名寄せと同じ)。読まないテーブル (`_tabledoc` など) の削除は気にしない
-- 実測 (法人名寄せの逆引き): R2 の Parquet で中央値 約 450 ms。速さはバッチと、同じ isolate でのフッターの使い回しで出す。キャッシュは測ってから決める
+- 表はまるごと作り直す。削除ファイルと列の改名は fdl-js が読むので正しい行を返すが、削除ファイルがあると読む回数が増える
+- 実測 (法人名寄せの逆引き): R2 の Parquet で中央値 約 450 ms。速さはバッチと、Cache API に覚えたフッターの使い回しで出す。キャッシュは測ってから決める
 
 ## Worker
 
 - Cloudflare Workers の 1 本 (queria-profile) で、profile.queria.io で受ける。DuckDB もデータベースも使わない
-- 匿名で呼べる。地点のバッチは 1 地点で R2 を 10 回ほど読む (境界タイルの読み出しも含めてログの `reads` に数える) ので、上限を 20 件にする。IP ごとの回数の上限 (Rate Limiting のバインディング) は費用を守るためのもので、ふつうの使い方では当たらない高さにする
+- 匿名で呼べる。IP ごとの回数の上限 (Rate Limiting のバインディング) は費用を守るためのもので、ふつうの使い方では当たらない高さにする
+- バッチの上限は地域・法人が 100 件、地点が 20 件。地点は 1 点で読む回数と量が多いので少なくする。テストのデータ (つくば・江東・鎌倉・福生の 4 点) で 1 点ごとの R2 の読み出しを測った結果 (境界タイルを含む、ログの `reads`・`bytes`):
+
+  | | 読む回数 | 読む量 |
+  | --- | --- | --- |
+  | フッターを覚えていないとき | 5〜15 回 | 90 KB〜3.7 MB |
+  | フッターを覚えているとき | 3〜6 回 | 68 KB〜3.6 MB |
+
+  読む量が多いのは江東のように浸水の区域が細かく分かれた場所で、1 つの 3 次メッシュの行グループに多角形が集まる。地域・法人と同じ 100 件にすると、1 回の呼び出しで最大 1,500 回・数百 MB を読み、Workers の 1 回の呼び出しあたりのサブリクエストの上限 (1,000) を超える。20 件なら最大 300 回に収まる
 - CORS は全開 (`Access-Control-Allow-Origin: *`)。cookie を読まない
 - area_profile・company_profile は別のリポジトリに置く。列・並び・ファイルの分け方はデータセットの `dbt_project.yml` が決めるので、片方を変えるときはもう片方も直す。point_profile はこの API だけが読む索引なので、このリポジトリの直下に置く
 

@@ -1,9 +1,10 @@
 // 座標から、その地点の属性 (用途地域・浸水・土砂災害・液状化) を引いて応答の形にする (DESIGN.md)。
 // 値は point_profile の、点を含む区域・メッシュの行をそのまま返し、ここでは計算しない。重なる浸水の区域から最も深いものを選ぶだけ
+import { sourceOf } from "./attribution";
 import { type Areas, resolveAreas } from "./boundary";
 import { contains, type Geometry } from "./geometry";
 import { mesh3Code, mesh4Code } from "./mesh";
-import { findRows, type ReadLog, readWhole } from "./parquet";
+import { findRows, type ReadLog, readAll } from "./parquet";
 import { type FileRef, filesOf, type Index, loadIndex, partitionFiles } from "./source";
 
 export type PointEnv = {
@@ -43,7 +44,6 @@ const num = (v: unknown): number | null =>
 
 /** 表 table のうち、1 次メッシュのファイルから、列 column が keys のどれかの行 */
 const rowsOf = async (
-  bucket: R2Bucket,
   index: Index,
   table: string,
   column: string,
@@ -59,7 +59,7 @@ const rowsOf = async (
   }, new Map<FileRef, string[]>());
   const rows = await Promise.all(
     [...byFile].map(([ref, ks]) =>
-      findRows<Row>(bucket, ref, column, ks, [...new Set([column, ...columns])], log),
+      findRows<Row>(index, ref, column, ks, [...new Set([column, ...columns])], log),
     ),
   );
   return rows.flat();
@@ -67,7 +67,6 @@ const rowsOf = async (
 
 /** 点を含む行。区域の表はどれも 3 次メッシュで切り分けてあるので、点のメッシュの行だけを見る */
 const containing = async (
-  bucket: R2Bucket,
   index: Index,
   table: string,
   columns: string[],
@@ -76,27 +75,19 @@ const containing = async (
   log: ReadLog,
 ): Promise<Row[]> =>
   (
-    await rowsOf(
-      bucket,
-      index,
-      table,
-      "mesh_code",
-      [mesh3Code(lng, lat)],
-      [...columns, "geometry"],
-      log,
-    )
+    await rowsOf(index, table, "mesh_code", [mesh3Code(lng, lat)], [...columns, "geometry"], log)
   ).filter((r) => contains(r.geometry as Geometry, lng, lat));
 
 // 収録している地域の表は小さい (数千行) ので、丸ごと読んで最新のバージョンの分だけ覚える
 const coverages = new Map<string, Promise<Map<string, Set<string>>>>();
 
-const coverageOf = (bucket: R2Bucket, index: Index, log: ReadLog) => {
+const coverageOf = (index: Index, log: ReadLog) => {
   const ref = filesOf(index, "main.coverage")[0];
   if (!ref) return Promise.resolve(new Map<string, Set<string>>());
   const hit = coverages.get(ref.key);
   if (hit) return hit;
-  const loaded = readWhole<Row>(bucket, ref.key, log).then((rows) =>
-    (rows ?? []).reduce((m, r) => {
+  const loaded = readAll<Row>(index, ref, log).then((rows) =>
+    rows.reduce((m, r) => {
       const layer = String(r.layer);
       return m.set(layer, (m.get(layer) ?? new Set<string>()).add(String(r.area_code)));
     }, new Map<string, Set<string>>()),
@@ -171,9 +162,8 @@ export const findPoint = async (env: PointEnv, lng: number, lat: number, log: Re
     resolveAreas(env.BOUNDARIES, `boundaries/${env.BOUNDARY_TILES_FILE}`, lng, lat, log),
   ]);
   const [coverage, districts, zones, landslides, liquefaction] = await Promise.all([
-    coverageOf(bucket, index, log),
+    coverageOf(index, log),
     containing(
-      bucket,
       index,
       "use_district",
       ["use_district_code", "use_district", "floor_area_ratio", "building_coverage_ratio", "as_of"],
@@ -182,7 +172,6 @@ export const findPoint = async (env: PointEnv, lng: number, lat: number, log: Re
       log,
     ),
     containing(
-      bucket,
       index,
       "inundation",
       ["hazard", "river_name", "depth_label", "depth_min_m", "depth_max_m", "as_of"],
@@ -191,7 +180,6 @@ export const findPoint = async (env: PointEnv, lng: number, lat: number, log: Re
       log,
     ),
     containing(
-      bucket,
       index,
       "landslide",
       ["phenomenon", "zone_type", "is_designated", "zone_name", "as_of"],
@@ -200,7 +188,6 @@ export const findPoint = async (env: PointEnv, lng: number, lat: number, log: Re
       log,
     ),
     rowsOf(
-      bucket,
       index,
       "liquefaction",
       "mesh_code",
@@ -267,6 +254,6 @@ export const findPoint = async (env: PointEnv, lng: number, lat: number, log: Re
       as_of: null,
       source: SOURCES.liquefaction,
     },
-    dataset: { name: "queria/point_profile", version: index.version },
+    source: sourceOf("queria/point_profile", index.version),
   };
 };

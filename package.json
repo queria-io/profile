@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@mapbox/vector-tile": "^3.0.0",
-    "fzstd": "^0.1.1",
+    "@queria-io/fdl-js": "^0.21.0",
     "hyparquet": "^1.33.0",
     "pbf": "^5.2.1",
     "pmtiles": "^4.5.0"

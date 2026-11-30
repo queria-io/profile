@@ -24,7 +24,7 @@ type Point = {
   inundation: Record<"flood" | "pluvial_flood" | "storm_surge" | "tsunami", Item>;
   landslide: Item & { value: { zone_type: string }[] };
   liquefaction: Item & { value: { liquefaction_note: string } | null };
-  dataset: { name: string; version: string };
+  source: { dataset: string; version: string; attribution: string[] };
 };
 
 const get = async (lng: number, lat: number) => {
@@ -50,7 +50,8 @@ describe("地点", () => {
     // 茨城県は土砂災害の区域を収録していて、つくば駅は区域の外
     expect(body.landslide).toMatchObject({ value: [], covered: true });
     expect(body.liquefaction.value?.liquefaction_note).toEqual(expect.any(String));
-    expect(body.dataset).toEqual({ name: "queria/point_profile", version: "fixture" });
+    expect(body.source).toMatchObject({ dataset: "queria/point_profile", version: "fixture" });
+    expect(body.source.attribution[0]).toContain("国土数値情報");
   });
 
   it("江東区: 重なる浸水の区域から最も深いものを返し、洪水は河川ごとにも返す", async () => {
@@ -114,13 +115,13 @@ describe("地点", () => {
       null,
       140.1114,
     ]);
-    expect(results[1]).toMatchObject({ error: { code: "invalid_point" } });
+    expect(results[1]).toMatchObject({ error: { code: "invalid_request" } });
   });
 
   it("緯度・経度が無ければ 400", async () => {
     const response = await exports.default.fetch(`${BASE}?lat=36`);
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ error: { code: "invalid_point" } });
+    expect(await response.json()).toMatchObject({ error: { code: "invalid_request" } });
   });
 
   it("バッチの上限を超えたら 400", async () => {
@@ -129,6 +130,6 @@ describe("地点", () => {
       body: JSON.stringify({ points: Array.from({ length: 21 }, () => ({ lat: 36, lng: 140 })) }),
     });
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ error: { code: "too_many_points" } });
+    expect(await response.json()).toMatchObject({ error: { code: "invalid_request" } });
   });
 });

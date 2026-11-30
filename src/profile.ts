@@ -1,4 +1,5 @@
 // 地域コード・法人番号から、データセットの 1 行を引いて応答の形にする
+import { type Source, sourceOf } from "./attribution";
 import { CITY, COMPANY, columnsOf, indicators, SMALL, text, type Value } from "./indicators";
 import { findRows, type ReadLog } from "./parquet";
 import { type FileRef, filesOf, type Index, partitionFiles } from "./source";
@@ -18,7 +19,7 @@ export type Area = {
     parent_code: string | null;
   };
   indicators: Record<string, Value>;
-  dataset: { name: string; version: string };
+  source: Source;
 };
 
 export type Company = {
@@ -33,7 +34,7 @@ export type Company = {
     assignment_date: string | null;
   };
   indicators: Record<string, Value>;
-  dataset: { name: string; version: string };
+  source: Source;
 };
 
 export type AreaKind = "city" | "lg_code" | "small_area";
@@ -81,14 +82,14 @@ const COMPANY_KEYS = [
 
 /** キーごとに、読むファイルをまとめて 1 回ずつ読む */
 const lookup = async (
-  bucket: R2Bucket,
+  index: Index,
   groups: Map<FileRef, string[]>,
   column: string,
   columns: string[],
   log: ReadLog,
 ): Promise<Map<string, Row>> => {
   const rows = await Promise.all(
-    [...groups].map(([ref, keys]) => findRows<Row>(bucket, ref, column, keys, columns, log)),
+    [...groups].map(([ref, keys]) => findRows<Row>(index, ref, column, keys, columns, log)),
   );
   return new Map(rows.flat().map((r) => [req(r[column]), r]));
 };
@@ -109,7 +110,7 @@ const cityArea = (row: Row, version: string): Area => ({
     parent_code: str(row.parent_city_code),
   },
   indicators: indicators(CITY, row),
-  dataset: { name: "queria/area_profile", version },
+  source: sourceOf("queria/area_profile", version),
 });
 
 const smallArea = (row: Row, version: string): Area => ({
@@ -122,7 +123,7 @@ const smallArea = (row: Row, version: string): Area => ({
     parent_code: str(row.city_code),
   },
   indicators: indicators(SMALL, row),
-  dataset: { name: "queria/area_profile", version },
+  source: sourceOf("queria/area_profile", version),
 });
 
 /** 地域コードの並びから、入力の順に地域か「無い」を返す */
@@ -148,13 +149,13 @@ export const findAreas = async (
     );
   const [byCity, byLg, bySmall] = await Promise.all([
     cityFile && cityCodes.length
-      ? lookup(bucket, new Map([[cityFile, cityCodes]]), "city_code", cityColumns, log)
+      ? lookup(index, new Map([[cityFile, cityCodes]]), "city_code", cityColumns, log)
       : none,
     cityFile && lgCodes.length
-      ? lookup(bucket, new Map([[cityFile, lgCodes]]), "lg_code", cityColumns, log)
+      ? lookup(index, new Map([[cityFile, lgCodes]]), "lg_code", cityColumns, log)
       : none,
     smallPairs.length
-      ? lookup(bucket, groupBy(smallPairs), "key_code", columnsOf(SMALL, SMALL_KEYS), log)
+      ? lookup(index, groupBy(smallPairs), "key_code", columnsOf(SMALL, SMALL_KEYS), log)
       : none,
   ]);
   return kinds.map(([code, kind]): Found<Area> | Missing => {
@@ -162,7 +163,7 @@ export const findAreas = async (
       return missing(
         code,
         "市区町村コード (5 桁・6 桁) か小地域コード (9 桁・11 桁) を渡してください",
-        "invalid_code",
+        "invalid_request",
       );
     }
     const row = (kind === "city" ? byCity : kind === "lg_code" ? byLg : bySmall).get(code);
@@ -186,7 +187,7 @@ const company = (row: Row, version: string): Company => ({
     assignment_date: str(row.assignment_date),
   },
   indicators: indicators(COMPANY, row),
-  dataset: { name: "queria/company_profile", version },
+  source: sourceOf("queria/company_profile", version),
 });
 
 /** 法人番号の並びから、入力の順に法人か「無い」を返す。法人番号の下 3 桁 (shard) のファイルを読む */
@@ -203,16 +204,10 @@ export const findCompanies = async (
     ),
   );
   const rows = pairs.length
-    ? await lookup(
-        bucket,
-        groupBy(pairs),
-        "corporate_number",
-        columnsOf(COMPANY, COMPANY_KEYS),
-        log,
-      )
+    ? await lookup(index, groupBy(pairs), "corporate_number", columnsOf(COMPANY, COMPANY_KEYS), log)
     : new Map<string, Row>();
   return numbers.map((n): Found<Company> | Missing => {
-    if (!isCorporateNumber(n)) return missing(n, "法人番号は 13 桁の数字です", "invalid_code");
+    if (!isCorporateNumber(n)) return missing(n, "法人番号は 13 桁の数字です", "invalid_request");
     const row = rows.get(n);
     return row
       ? { code: n, ...company(row, index.version) }

@@ -6,6 +6,6 @@ Queria のプロファイル API (profile.queria.io)。地域コードか法人�
 - 直下は point_profile のデータセット (dbt、`scripts/build.sh`)。他のデータセットを読むだけで取得しない。表は毎回まるごと作り直す。メッシュコードの式は `macros/mesh.sql` と `src/mesh.ts` で同じにする
 - 境界タイルの読み方 (`src/boundary.ts`) は geocoder の `worker/src/lookup.ts` と同じにする。境界タイルのファイル名 (`BOUNDARY_TILES_FILE`) も geocoder とそろえる
 - API で値を計算しない。指標を増やすときはデータセットに列を追加し、`src/indicators.ts` に載せる
-- R2 の Parquet を Range で読む。テーブルの列・並び・行グループ・ファイルの分け方はデータセットの `dbt_project.yml` が決めるので、片方だけ変えない
+- R2 の Parquet を Range で読む (読み方は fdl-js)。テーブルの列・並び・行グループ・ファイルの分け方はデータセットの `dbt_project.yml` が決めるので、片方だけ変えない
 - `pnpm test`・`pnpm typecheck`・`pnpm check` を通してから PR を出す
 - `main` への直接コミットはしない。PR にして出し、マージは人間が行う。コミットメッセージは Conventional Commits

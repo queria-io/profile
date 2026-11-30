@@ -11,9 +11,9 @@ importers:
       '@mapbox/vector-tile':
         specifier: ^3.0.0
         version: 3.0.0
-      fzstd:
-        specifier: ^0.1.1
-        version: 0.1.1
+      '@queria-io/fdl-js':
+        specifier: ^0.21.0
+        version: 0.21.0
       hyparquet:
         specifier: ^1.33.0
         version: 1.33.0
@@ -1020,6 +1020,10 @@ packages:
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
 
+  '@queria-io/fdl-js@0.21.0':
+    resolution: {integrity: sha512-ZOVLppjD/smBvHtQ2GMgOI24+3H2ledSIgZt0pbjGYijR0DVpAP3XLBKMBGNO5vcLi5ESReeYww28oCIrit0OQ==}
+    engines: {node: '>=20'}
+
   '@rolldown/binding-android-arm-eabi@1.2.19':
     resolution: {integrity: sha512-e+Ebe0WT+9tbXmNKPIiC8YrWAHYwug3m6i4p3rZGGulfZri1jtI4HslT+OZnFf/OIHowWF71DTlHwXBP2SiA7A==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -1239,6 +1243,9 @@ packages:
 
   fzstd@0.1.1:
     resolution: {integrity: sha512-dkuVSOKKwh3eas5VkJy1AW1vFpet8TA/fGmVA5krThl8YcOVE/8ZIoEA1+U1vEn5ckxxhLirSdY837azmbaNHA==}
+
+  hyparquet@1.32.0:
+    resolution: {integrity: sha512-SpkvdfgQjcdCJA+MTzo0WSreLLy/aLRYs3xetk1SsuFvq8vF+J/97OaRnZhf+p5Nx3J27i9FhSC0bJ5eQZG/7Q==}
 
   hyparquet@1.33.0:
     resolution: {integrity: sha512-8EKLe73vRIMEKVEOe5y+kIzFxo6AvbLvd5ukd7P+yv3RvG0+TZM4qO8imbqxU6zds5pV+OeWRTMwy95mhHUheg==}
@@ -2222,6 +2229,11 @@ snapshots:
 
   '@poppinss/exception@1.2.3': {}
 
+  '@queria-io/fdl-js@0.21.0':
+    dependencies:
+      fzstd: 0.1.1
+      hyparquet: 1.32.0
+
   '@rolldown/binding-android-arm-eabi@1.2.19':
     optional: true
 
@@ -2431,6 +2443,8 @@ snapshots:
     optional: true
 
   fzstd@0.1.1: {}
+
+  hyparquet@1.32.0: {}
 
   hyparquet@1.33.0: {}
 

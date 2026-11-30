@@ -1,0 +1,244 @@
+// 仕様書 (/openapi.json) と、それを人が読める形で出すページ (/docs)。応答の形を変えたら、ここも同じ PR で直す
+// (test/openapi.test.ts が、経路と仕様書のパスがそろっていることを確かめる)。指標の名前は src/indicators.ts から作る
+import { CITY, COMPANY, type Indicator, SMALL } from "./indicators";
+
+/** API のバージョン。1.0.0 より前は互換性を約束しない */
+export const API_VERSION = "0.1.0";
+
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+const nullable = (type: string, description?: string) => ({
+  type: [type, "null"],
+  ...(description ? { description } : {}),
+});
+const json = (schema: object, description: string) => ({
+  description,
+  content: { "application/json": { schema } },
+});
+const error = (description: string) => json(ref("Error"), description);
+const object = (properties: Record<string, object>, required = Object.keys(properties)) => ({
+  type: "object",
+  properties,
+  required,
+});
+
+const ERRORS = {
+  400: error("入力が不正 (code: invalid_request)。どの項目が悪いかは message に書く"),
+  429: error("回数の上限を超えた (code: rate_limited)"),
+  500: error("サーバーの問題 (code: internal)"),
+};
+
+const indicators = (list: Indicator[]) =>
+  object(Object.fromEntries(list.map((i) => [i.name, ref("Value")])));
+
+const batch = (item: string, key: object, max: number, description: string) => ({
+  post: {
+    summary: description,
+    requestBody: {
+      required: true,
+      content: { "application/json": { schema: object({ [item]: { ...key, maxItems: max } }) } },
+    },
+    responses: {
+      200: json(
+        object({ results: { type: "array", items: { type: "object" } } }),
+        "入力の順の配列。見つからないキーは error を持つ要素になる",
+      ),
+      ...ERRORS,
+    },
+  },
+});
+
+const pathParam = (name: string, description: string) => ({
+  name,
+  in: "path",
+  required: true,
+  description,
+  schema: { type: "string" },
+});
+
+const coordinate = (name: string, description: string, max: number) => ({
+  name,
+  in: "query",
+  required: true,
+  description,
+  schema: { type: "number", minimum: -max, maximum: max },
+});
+
+const item = (value: object) =>
+  object({
+    value,
+    covered: nullable(
+      "boolean",
+      "true はデータの範囲内、false は範囲外 (収録していない地域)、null は判定できない",
+    ),
+    as_of: nullable("string", "時点"),
+    source: { type: "string", description: "元のテーブル (<dataset>.<schema>.<table>)" },
+  });
+
+const depth = object({
+  depth_label: nullable("string"),
+  depth_min_m: nullable("number"),
+  depth_max_m: nullable("number"),
+});
+
+export const openapi = {
+  openapi: "3.1.0",
+  info: {
+    title: "Queria Profile API",
+    version: API_VERSION,
+    description:
+      "地域コードか法人番号を渡すと、その地域・法人のよく使う指標を返します。座標を渡すと、その地点の用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。結果を公開するときは source.attribution を一緒に表示してください。",
+  },
+  servers: [{ url: "https://profile.queria.io" }],
+  paths: {
+    "/v1/areas/{code}": {
+      get: {
+        summary: "地域の指標",
+        parameters: [
+          pathParam(
+            "code",
+            "市区町村コード (5 桁)・全国地方公共団体コード (6 桁)・小地域コード (9 桁・11 桁)",
+          ),
+        ],
+        responses: {
+          200: json(ref("Area"), "地域と指標"),
+          404: error("地域が無い (code: not_found)"),
+          ...ERRORS,
+        },
+      },
+    },
+    "/v1/areas/batch": batch(
+      "codes",
+      { type: "array", items: { type: "string" } },
+      100,
+      "地域の指標 (100 件まで)",
+    ),
+    "/v1/companies/{corporate_number}": {
+      get: {
+        summary: "法人の指標",
+        parameters: [pathParam("corporate_number", "法人番号 (13 桁)")],
+        responses: {
+          200: json(ref("Company"), "法人と指標"),
+          404: error("法人が無い (code: not_found)"),
+          ...ERRORS,
+        },
+      },
+    },
+    "/v1/companies/batch": batch(
+      "codes",
+      { type: "array", items: { type: "string" } },
+      100,
+      "法人の指標 (100 件まで)",
+    ),
+    "/v1/points": {
+      get: {
+        summary: "地点の属性",
+        parameters: [coordinate("lat", "緯度", 90), coordinate("lng", "経度", 180)],
+        responses: { 200: json(ref("Point"), "地点の属性"), ...ERRORS },
+      },
+    },
+    "/v1/points/batch": batch(
+      "points",
+      { type: "array", items: object({ lat: { type: "number" }, lng: { type: "number" } }) },
+      20,
+      "地点の属性 (20 件まで)",
+    ),
+  },
+  components: {
+    schemas: {
+      Error: object({
+        error: object({
+          code: {
+            type: "string",
+            enum: [
+              "invalid_request",
+              "not_found",
+              "method_not_allowed",
+              "rate_limited",
+              "internal",
+            ],
+          },
+          message: { type: "string" },
+        }),
+      }),
+      Source: object({
+        dataset: { type: "string", description: "読んだデータセット (所有者/名前)" },
+        version: { type: "string", description: "読んだデータセットのバージョン" },
+        attribution: {
+          type: "array",
+          items: { type: "string" },
+          description: "出典の表示。結果を公開するときは一緒に表示する",
+        },
+      }),
+      Value: object({
+        value: {},
+        as_of: nullable("string", "時点"),
+        source: { type: "string", description: "元のテーブル (<dataset>.<schema>.<table>)" },
+      }),
+      Area: object({
+        area: object({
+          code: { type: "string" },
+          level: { type: "string", enum: ["city", "ward", "town_village", "small_area"] },
+          name: { type: "string" },
+          lg_code: nullable("string"),
+          prefecture_code: { type: "string" },
+          parent_code: nullable("string"),
+        }),
+        indicators: {
+          oneOf: [indicators(CITY), indicators(SMALL)],
+          description: "市区町村と小地域で指標が違う",
+        },
+        source: ref("Source"),
+      }),
+      Company: object({
+        company: object({
+          corporate_number: { type: "string" },
+          name: { type: "string" },
+          kind: nullable("string"),
+          prefecture_code: nullable("string"),
+          city_code: nullable("string"),
+          lg_code: nullable("string"),
+          city_name: nullable("string"),
+          assignment_date: nullable("string"),
+        }),
+        indicators: indicators(COMPANY),
+        source: ref("Source"),
+      }),
+      Point: object({
+        point: object({ lat: { type: "number" }, lng: { type: "number" } }),
+        use_district: item({
+          oneOf: [
+            { type: "null" },
+            object({
+              use_district: { type: "string" },
+              use_district_code: { type: "integer" },
+              floor_area_ratio: nullable("number"),
+              building_coverage_ratio: nullable("number"),
+            }),
+          ],
+        }),
+        inundation: object({
+          flood: item({ oneOf: [{ type: "null" }, depth] }),
+          pluvial_flood: item({ oneOf: [{ type: "null" }, depth] }),
+          storm_surge: item({ oneOf: [{ type: "null" }, depth] }),
+          tsunami: item({ oneOf: [{ type: "null" }, depth] }),
+        }),
+        landslide: item({ type: "array", items: { type: "object" } }),
+        liquefaction: item({ oneOf: [{ type: "null" }, { type: "object" }] }),
+        source: ref("Source"),
+      }),
+    },
+  },
+};
+
+export const DOCS_HTML = `<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Queria Profile API</title>
+</head>
+<body>
+<script id="api-reference" data-url="/openapi.json"></script>
+<script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.74.0"></script>
+</body>
+</html>`;
