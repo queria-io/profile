@@ -12,8 +12,8 @@ importers:
         specifier: ^3.0.0
         version: 3.0.0
       '@queria-io/fdl-js':
-        specifier: ^0.21.0
-        version: 0.21.0
+        specifier: ^0.22.0
+        version: 0.22.0
       hyparquet:
         specifier: ^1.33.0
         version: 1.33.0
@@ -1020,8 +1020,8 @@ packages:
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
 
-  '@queria-io/fdl-js@0.21.0':
-    resolution: {integrity: sha512-ZOVLppjD/smBvHtQ2GMgOI24+3H2ledSIgZt0pbjGYijR0DVpAP3XLBKMBGNO5vcLi5ESReeYww28oCIrit0OQ==}
+  '@queria-io/fdl-js@0.22.0':
+    resolution: {integrity: sha512-nHtTABOLME+aXKsRGj3/JJat2u2mqDg0sxE+gi23se31FMXw8BIR/2T+wP6CLTv9cGZ5RopwA2+aj6ddUtNkHw==}
     engines: {node: '>=20'}
 
   '@rolldown/binding-android-arm-eabi@1.2.19':
@@ -2229,7 +2229,7 @@ snapshots:
 
   '@poppinss/exception@1.2.3': {}
 
-  '@queria-io/fdl-js@0.21.0':
+  '@queria-io/fdl-js@0.22.0':
     dependencies:
       fzstd: 0.1.1
       hyparquet: 1.32.0

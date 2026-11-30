@@ -138,17 +138,18 @@ const route = async (request: Request, env: Env, log: ReadLog): Promise<Response
     if (codes.length > MAX_BATCH) {
       return error(400, "invalid_request", `1 回に ${MAX_BATCH} 件までです`);
     }
-    const index = await loadIndex(storeAt(env), source);
+    const index = await loadIndex(storeAt(env), source, env.waitUntil);
     return json({ results: await find(index, codes, log) });
   }
   if (request.method !== "GET") return error(405, "method_not_allowed", "GET で呼んでください");
-  const index = await loadIndex(storeAt(env), source);
+  const index = await loadIndex(storeAt(env), source, env.waitUntil);
   const [found] = await find(index, [decodeURIComponent(key)], log);
   return single(found);
 };
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, rawEnv, ctx): Promise<Response> {
+    const env = { ...rawEnv, waitUntil: (p: Promise<unknown>) => ctx.waitUntil(p) };
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: HEADERS });
     // 鍵は呼んだ元の IP。上限は Cloudflare の拠点ごとに数えるので目安
     const ip = request.headers.get("cf-connecting-ip");
