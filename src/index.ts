@@ -4,11 +4,9 @@ import { DOCS_HTML, openapi } from "./openapi";
 import { type ReadLog } from "./parquet";
 import { findPoint, type PointEnv } from "./points";
 import { findAreas, findCompanies } from "./profile";
-import { loadIndex } from "./source";
+import { loadIndex, storeAt } from "./source";
 
 export type Env = PointEnv & {
-  /** データセットの置き場 (R2) */
-  DATA: R2Bucket;
   /** area_profile の FDL のリポジトリ (「…/」) か目録 (「….json」)。src/source.ts */
   AREA_PROFILE_SOURCE: string;
   /** company_profile の置き場。同上 */
@@ -140,12 +138,12 @@ const route = async (request: Request, env: Env, log: ReadLog): Promise<Response
     if (codes.length > MAX_BATCH) {
       return error(400, "invalid_request", `1 回に ${MAX_BATCH} 件までです`);
     }
-    const index = await loadIndex(env.DATA, source);
-    return json({ results: await find(env.DATA, index, codes, log) });
+    const index = await loadIndex(storeAt(env), source);
+    return json({ results: await find(index, codes, log) });
   }
   if (request.method !== "GET") return error(405, "method_not_allowed", "GET で呼んでください");
-  const index = await loadIndex(env.DATA, source);
-  const [found] = await find(env.DATA, index, [decodeURIComponent(key)], log);
+  const index = await loadIndex(storeAt(env), source);
+  const [found] = await find(index, [decodeURIComponent(key)], log);
   return single(found);
 };
 
