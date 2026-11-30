@@ -4,7 +4,7 @@ import { type Areas, resolveAreas } from "./boundary";
 import { contains, type Geometry } from "./geometry";
 import { mesh3Code, mesh4Code } from "./mesh";
 import { findRows, type ReadLog, readWhole } from "./parquet";
-import { type FileRef, type Index, loadIndex, partitionFiles } from "./source";
+import { type FileRef, filesOf, type Index, loadIndex, partitionFiles } from "./source";
 
 export type PointEnv = {
   DATA: R2Bucket;
@@ -91,7 +91,7 @@ const containing = async (
 const coverages = new Map<string, Promise<Map<string, Set<string>>>>();
 
 const coverageOf = (bucket: R2Bucket, index: Index, log: ReadLog) => {
-  const ref = (index.tables["main.coverage"] ?? [])[0];
+  const ref = filesOf(index, "main.coverage")[0];
   if (!ref) return Promise.resolve(new Map<string, Set<string>>());
   const hit = coverages.get(ref.key);
   if (hit) return hit;

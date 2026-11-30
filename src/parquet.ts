@@ -16,7 +16,7 @@ export const compressors: Compressors = { ZSTD: (input) => decompress(input) };
 /** 1 回の問い合わせで R2 から読んだ回数と量 */
 export type ReadLog = { reads: number; bytes: number };
 
-/** フッターを 1 回の読みで取るために、末尾から読む長さ。files.json にフッターの長さが無いときに使う */
+/** フッターを 1 回の読みで取るために、末尾から読む長さ。tables.json にフッターの長さが無いときに使う */
 const TAIL_BYTES = 32 * 1024;
 
 const rangeBuffer = (
@@ -46,7 +46,7 @@ const readFooter = async (
   { key, footer: footerLength }: FileRef,
   log: ReadLog,
 ): Promise<Footer | null> => {
-  // フッターの長さが分かれば (FDL の files.json)、フッターと末尾の 8 バイトだけを読む
+  // フッターの長さが分かれば (FDL の tables.json)、フッターと末尾の 8 バイトだけを読む
   const tail = await bucket.get(key, {
     range: { suffix: footerLength === undefined ? TAIL_BYTES : footerLength + 8 },
   });

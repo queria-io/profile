@@ -1,7 +1,7 @@
 // 地域コード・法人番号から、データセットの 1 行を引いて応答の形にする
 import { CITY, COMPANY, columnsOf, indicators, SMALL, text, type Value } from "./indicators";
 import { findRows, type ReadLog } from "./parquet";
-import { type FileRef, type Index, partitionFiles } from "./source";
+import { type FileRef, filesOf, type Index, partitionFiles } from "./source";
 
 type Row = Record<string, unknown>;
 
@@ -134,7 +134,7 @@ export const findAreas = async (
 ): Promise<(Found<Area> | Missing)[]> => {
   const kinds = codes.map((c) => [c, areaKind(c)] as const);
   // 市区町村の表は 1 ファイル (分けて書いていない)
-  const cityFile = (index.tables["profile.city"] ?? [])[0];
+  const cityFile = filesOf(index, "profile.city")[0];
   const cityColumns = columnsOf(CITY, CITY_KEYS);
   const none = Promise.resolve(new Map<string, Row>());
   const cityCodes = kinds.filter(([, k]) => k === "city").map(([c]) => c);
