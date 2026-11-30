@@ -6,9 +6,6 @@ profile: "point_profile"
 model-paths: ["models"]
 macro-paths: ["macros", "shared/macros"]
 
-on-run-start:
-  - "{{ create_mesh_macros() }}"
-
 clean-targets:
   - "target"
   - "dbt_packages"
