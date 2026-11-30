@@ -128,7 +128,6 @@ const smallArea = (row: Row, version: string): Area => ({
 
 /** 地域コードの並びから、入力の順に地域か「無い」を返す */
 export const findAreas = async (
-  bucket: R2Bucket,
   index: Index,
   codes: readonly string[],
   log: ReadLog,
@@ -192,7 +191,6 @@ const company = (row: Row, version: string): Company => ({
 
 /** 法人番号の並びから、入力の順に法人か「無い」を返す。法人番号の下 3 桁 (shard) のファイルを読む */
 export const findCompanies = async (
-  bucket: R2Bucket,
   index: Index,
   numbers: readonly string[],
   log: ReadLog,

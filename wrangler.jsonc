@@ -9,17 +9,16 @@
   "workers_dev": true,
   "preview_urls": false,
   "routes": [{ "pattern": "profile.queria.io", "custom_domain": true }],
-  // データセットの置き場。FDL のリポジトリは datasets.storage_key のプレフィックスにある
-  "r2_buckets": [
-    { "binding": "DATA", "bucket_name": "queria" },
-    // 境界タイル (boundaries/)。geocoder の逆引きと同じファイルを読む (src/boundary.ts)
-    { "binding": "BOUNDARIES", "bucket_name": "queria-assets" },
-  ],
+  // 境界タイル (boundaries/)。geocoder の逆引きと同じファイルを読む (src/boundary.ts)
+  "r2_buckets": [{ "binding": "BOUNDARIES", "bucket_name": "queria-assets" }],
+  // データセットは data.queria.io を名前で、Queria の API トークン (secret の QUERIA_TOKEN) を付けて
+  // data-gateway へのサービスバインディングで読む。refs/heads/main が指すバージョンを読む (src/source.ts)
+  "services": [{ "binding": "GATEWAY", "service": "queria-data-gateway" }],
   "vars": {
-    // FDL のリポジトリ (datasets.storage_key + "/")。refs/heads/main が指すバージョンを読む (src/source.ts)
-    "AREA_PROFILE_SOURCE": "644fc4c7-a040-4ac4-9f95-e17002dad168/",
-    "COMPANY_PROFILE_SOURCE": "d7520fbe-bf27-4beb-85cb-b225336421e5/",
-    "POINT_PROFILE_SOURCE": "4c3512c6-0e0d-4ea4-938b-ae52eddd6de3/",
+    "DATA_URL": "https://data.queria.io/",
+    "AREA_PROFILE_SOURCE": "datasets/queria/area_profile/",
+    "COMPANY_PROFILE_SOURCE": "datasets/queria/company_profile/",
+    "POINT_PROFILE_SOURCE": "datasets/queria/point_profile/",
     // 境界タイルのファイル名。geocoder の wrangler.jsonc と同じものにする
     "BOUNDARY_TILES_FILE": "boundaries-20261027.pmtiles",
   },
