@@ -17,30 +17,23 @@ import {
 export type StoreAt = (prefix: string) => Store;
 
 /**
- * データセットの読み先。本番は DATA_URL (data.queria.io) を、Queria の API トークン (QUERIA_TOKEN) を付けて
- * data-gateway へのサービスバインディング (GATEWAY) で読む。同じゾーンの Worker からは data.queria.io を fetch で読めない。
+ * データセットの読み先。本番は DATA_URL (data.queria.io) を、data-gateway へのサービスバインディング
+ * (GATEWAY、entrypoint は Internal) で読む。同じゾーンの Worker からは data.queria.io を fetch で読めない。
  * テストは DATA_URL を空にして DATA (手元の R2) を読む
  */
 export type DataEnv = {
   DATA_URL?: string;
-  QUERIA_TOKEN?: string;
   GATEWAY?: Fetcher;
   DATA?: R2Bucket;
 };
 
-export const storeAt = ({
-  DATA_URL: base,
-  QUERIA_TOKEN: token,
-  GATEWAY: gateway,
-  DATA: bucket,
-}: DataEnv): StoreAt => {
+export const storeAt = ({ DATA_URL: base, GATEWAY: gateway, DATA: bucket }: DataEnv): StoreAt => {
   if (base) {
-    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
     const f = gateway
       ? (((input: RequestInfo | URL, init?: RequestInit) =>
           gateway.fetch(input, init)) as typeof fetch)
       : undefined;
-    return (prefix) => httpStore(base + prefix, { fetch: f, headers });
+    return (prefix) => httpStore(base + prefix, { fetch: f });
   }
   if (bucket) return (prefix) => r2Store(bucket, prefix);
   throw new Error("DATA_URL is not set");
