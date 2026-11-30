@@ -1,3 +1,20 @@
 node_modules/
 .wrangler/
 .dev.vars
+
+# Python
+__pycache__/
+.venv/
+
+# dbt
+target/
+dbt_packages/
+logs/
+.user.yml
+package-lock.yml
+
+# fdl
+.fdl/
+
+# 共通のスクリプト (git clone https://github.com/queria-io/dataset-shared.git shared)
+shared/

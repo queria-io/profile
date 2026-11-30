@@ -1,0 +1,29 @@
+$schema: https://tabledoc.queria.io/schemas/table/v1.json
+title: 液状化の発生傾向（250m メッシュ）
+description: |-
+  地形区分に基づく液状化の発生傾向を、250m メッシュのコードの順に並べた表です。元は reinfolib の disaster.mart_liquefaction_tendency です。
+
+  - 地形から見た相対的な傾向で、特定の地震や震度を想定した危険度ではありません
+  - 行が無いメッシュは評価していない場所（海など）です
+sources: [reinfolib]
+columns:
+  - name: mesh1_code
+    title: 1 次メッシュコード
+    description: 4 桁。ファイルはこの値ごとに分けている
+  - name: mesh_code
+    title: 250m メッシュコード
+    description: 10 桁の 4 分の 1 地域メッシュ。3 次メッシュ（8 桁）を 2 分の 1、4 分の 1 に分けた番号を続けたもの
+    entity: mesh
+  - name: landform_code
+    title: 微地形区分コード
+    dimension: categorical
+  - name: landform
+    title: 微地形区分
+    dimension: categorical
+  - name: liquefaction_level
+    title: 液状化の発生傾向の区分
+    description: 原典の 6 段階。意味は liquefaction_note で読む
+    dimension: categorical
+  - name: liquefaction_note
+    title: 液状化の発生傾向
+    dimension: categorical

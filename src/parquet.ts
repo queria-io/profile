@@ -38,14 +38,14 @@ const rangeBuffer = (
 export type ParquetFile = { file: AsyncBuffer; metadata: FileMetaData };
 
 /**
- * ファイルを開く。末尾を 1 回読んでフッターを取る (フッターの長さが分からず、TAIL_BYTES より長ければもう 1 回)。
+ * ファイルの長さとフッター。末尾を 1 回読んで取る (フッターの長さが分からず、TAIL_BYTES より長ければもう 1 回)。
  * ファイルが無ければ null
  */
-export const openFile = async (
+const readFooter = async (
   bucket: R2Bucket,
   { key, footer: footerLength }: FileRef,
   log: ReadLog,
-): Promise<ParquetFile | null> => {
+): Promise<Footer | null> => {
   // フッターの長さが分かれば (FDL の files.json)、フッターと末尾の 8 バイトだけを読む
   const tail = await bucket.get(key, {
     range: { suffix: footerLength === undefined ? TAIL_BYTES : footerLength + 8 },
@@ -54,13 +54,63 @@ export const openFile = async (
   const buffer = await tail.arrayBuffer();
   log.reads += 1;
   log.bytes += buffer.byteLength;
-  const file = rangeBuffer(bucket, key, tail.size, log);
   const length = new DataView(buffer).getUint32(buffer.byteLength - 8, true) + 8;
   const footer =
     length <= buffer.byteLength
       ? buffer.slice(buffer.byteLength - length)
-      : await file.slice(tail.size - length);
-  return { file, metadata: parquetMetadata(footer) };
+      : await rangeBuffer(bucket, key, tail.size, log).slice(tail.size - length);
+  return { size: tail.size, metadata: parquetMetadata(footer), length };
+};
+
+/** ファイルの長さ、読んだフッター、フッターのバイト数 */
+type Footer = { size: number; metadata: FileMetaData; length: number };
+
+// フッターは isolate の中で使い回す。FDL のデータファイルは名前ごとに中身が変わらないので、古くならない。
+// 上限はファイルの数ではなくフッターのバイト数で決める。読んだフッターはバイト数の 10 倍ほどのメモリを使い
+// (行グループ 1 つで約 10KB)、浸水の表のように行グループの多いファイルは数で数えると isolate のメモリ (128MB) を超える。
+// 超えたら古いものから捨てる
+const FOOTERS_MAX_BYTES = 4 * 1024 * 1024;
+const footers = new Map<string, Promise<Footer | null>>();
+const footerLengths = new Map<string, number>();
+let footerBytes = 0;
+
+const forget = (key: string) => {
+  footers.delete(key);
+  footerBytes -= footerLengths.get(key) ?? 0;
+  footerLengths.delete(key);
+};
+
+/** ファイルを開く。フッターを覚えていれば R2 を読まない。ファイルが無ければ null */
+export const openFile = async (
+  bucket: R2Bucket,
+  ref: FileRef,
+  log: ReadLog,
+): Promise<ParquetFile | null> => {
+  const hit = footers.get(ref.key);
+  const pending = hit ?? readFooter(bucket, ref, log);
+  if (!hit) {
+    footers.set(ref.key, pending);
+    pending.then(
+      (found) => {
+        // 読んでいるあいだに捨てられたものは数えない
+        if (footers.get(ref.key) !== pending) return;
+        // 無いものは覚えない (次の問い合わせで読み直す)
+        if (!found) return forget(ref.key);
+        footerLengths.set(ref.key, found.length);
+        footerBytes += found.length;
+        for (const key of footers.keys()) {
+          if (footerBytes <= FOOTERS_MAX_BYTES || key === ref.key) break;
+          forget(key);
+        }
+      },
+      // 失敗したものは覚えない
+      () => {
+        if (footers.get(ref.key) === pending) forget(ref.key);
+      },
+    );
+  }
+  const found = await pending;
+  return found && { file: rangeBuffer(bucket, ref.key, found.size, log), metadata: found.metadata };
 };
 
 /** ファイルを丸ごと読む (小さいファイル用)。ファイルが無ければ null */

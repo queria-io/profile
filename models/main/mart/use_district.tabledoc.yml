@@ -1,0 +1,39 @@
+$schema: https://tabledoc.queria.io/schemas/table/v1.json
+title: 用途地域（メッシュ別）
+description: |-
+  用途地域の多角形を 3 次メッシュで切り分けた表です。元は reinfolib の urban_planning.mart_use_districts（令和7年度の都市計画決定GISデータ）です。
+
+  - 地方公共団体が GIS データを出していない区域は含みません。収録している市区町村は coverage の layer が use_district の行です
+  - 用途地域の外（市街化調整区域・都市計画区域外など）には行がありません
+sources: [reinfolib]
+columns:
+  - name: mesh1_code
+    title: 1 次メッシュコード
+    description: 4 桁。ファイルはこの値ごとに分けている
+  - name: mesh_code
+    title: 3 次メッシュコード
+    description: 8 桁。この行の区域が入る 1km メッシュ
+    entity: mesh
+  - name: city_code
+    title: 市区町村コード
+    description: 5 桁。政令指定都市は市のコード
+    entity: city
+  - name: use_district_code
+    title: 用途地域コード
+    description: 原典のコード（1=第１種低層住居専用地域、10=商業地域、11=準工業地域など）
+    dimension: categorical
+  - name: use_district
+    title: 用途地域
+    dimension: categorical
+  - name: floor_area_ratio
+    title: 容積率
+    description: "%"
+  - name: building_coverage_ratio
+    title: 建蔽率
+    description: "%"
+  - name: as_of
+    title: 時点
+    description: 元のデータの年度
+  - name: geometry
+    title: 区域
+    description: EPSG:6668。元の区域を 3 次メッシュの範囲で切ったもの

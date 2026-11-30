@@ -1,0 +1,39 @@
+$schema: https://tabledoc.queria.io/schemas/table/v1.json
+title: 浸水想定区域（メッシュ別）
+description: |-
+  洪水・内水・高潮・津波の浸水想定区域を 1 つの表にし、3 次メッシュで切り分けた表です。元は nlftp の hazard スキーマの flood_inundation（A31a、想定最大規模）・pluvial_flood_inundation（A51）・storm_surge_inundation（A49）・tsunami_inundation（A40）です。
+
+  - 同じ場所に、河川ごとの洪水の区域や、種類の違う区域が重なります。地点の浸水深を 1 つにするときは hazard ごとに depth_min_m の大きい行を選んでください
+  - 洪水の浸水深のランクは、ほかの種類と同じ下限・上限（m）にしています
+  - 内水・高潮・津波は提供元がオープンデータとした地域だけです。収録している地域は coverage の行です
+sources: [ksj]
+columns:
+  - name: mesh1_code
+    title: 1 次メッシュコード
+    description: 4 桁。ファイルはこの値ごとに分けている
+  - name: mesh_code
+    title: 3 次メッシュコード
+    description: 8 桁。この行の区域が入る 1km メッシュ
+    entity: mesh
+  - name: hazard
+    title: 種類
+    description: flood（洪水）、pluvial_flood（内水）、storm_surge（高潮）、tsunami（津波）
+    dimension: categorical
+  - name: river_name
+    title: 河川名
+    description: 洪水だけ
+  - name: depth_label
+    title: 浸水深の区分
+    description: 原典の表記。区切りの値と表記は種類と都道府県ごとに違う
+  - name: depth_min_m
+    title: 浸水深の下限
+    description: m。下限の無い区分（0.5m未満など）は NULL
+  - name: depth_max_m
+    title: 浸水深の上限
+    description: m。上限の無い区分（20m以上など）は NULL
+  - name: as_of
+    title: 時点
+    description: 元のデータの年度。内水・高潮・津波は都道府県・市区町村ごとに違う
+  - name: geometry
+    title: 区域
+    description: EPSG:6668。元の区域を 3 次メッシュの範囲で切ったもの

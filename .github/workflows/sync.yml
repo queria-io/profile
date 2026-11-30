@@ -1,0 +1,39 @@
+name: Apply
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      # Worker の変更ではデータを作り直さない
+      - "src/**"
+      - "test/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "wrangler.jsonc"
+      - "vitest.config.ts"
+      - "tsconfig.json"
+      - ".oxfmtrc.json"
+      - ".github/workflows/ci.yml"
+      - "*.md"
+  schedule:
+    - cron: "0 21 5 * *" # 元のデータセット (nlftp・reinfolib) の月次の更新のあとに作り直す
+  workflow_dispatch:
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # Queria への書き込みは GitHub Actions の OIDC で 1 時間のトークンを取って行う
+    permissions:
+      contents: read
+      id-token: write
+    uses: queria-io/dataset-shared/.github/workflows/sync.yml@main
+    with:
+      dataset_name: point_profile
+      # 洪水の区域 (約 2,400 万行) をメッシュで切るので、一時ファイルにディスクを使う
+      free_disk: true
+      timeout_minutes: 180
+    secrets:
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}

@@ -14,7 +14,7 @@ const fixture: Plugin = {
   load(id) {
     if (id !== `\0${MODULE_ID}`) return null;
     const entries = readdirSync(FIXTURE_DIR, { recursive: true, encoding: "utf8" })
-      .filter((f) => f.endsWith(".parquet") || f.endsWith(".json"))
+      .filter((f) => f.endsWith(".parquet") || f.endsWith(".json") || f.endsWith(".pmtiles"))
       .map(
         (f) =>
           `${JSON.stringify(relative(FIXTURE_DIR, join(FIXTURE_DIR, f)))}: Uint8Array.from(atob("${readFileSync(join(FIXTURE_DIR, f)).toString("base64")}"), (c) => c.charCodeAt(0)).buffer`,
@@ -34,6 +34,7 @@ export default defineConfig({
         bindings: {
           AREA_PROFILE_SOURCE: "fixture/area_profile.json",
           COMPANY_PROFILE_SOURCE: "fixture/company_profile.json",
+          POINT_PROFILE_SOURCE: "fixture/point_profile.json",
         },
       },
     }),

@@ -1,0 +1,46 @@
+name: "point_profile"
+version: "1.0.0"
+
+profile: "point_profile"
+
+model-paths: ["models"]
+macro-paths: ["macros", "shared/macros"]
+
+on-run-start:
+  - "{{ create_mesh_macros() }}"
+
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+models:
+  point_profile:
+    +database: point_profile
+    main:
+      # Worker (src/points.ts) は点の 1km メッシュのコードで、ファイル 1 つ・行グループ 1〜2 つだけを読む。
+      # 表をメッシュコードの順に並べ、行グループを小さくする。設定はスキーマに付く
+      # (dbt は __dbt_tmp に書いてから改名するので、テーブルに付けても効かない)。
+      # 行グループは DuckDB が並列に書く単位 (122,880 行) を割り切る大きさにする
+      +pre-hook:
+        - "CALL point_profile.set_option('parquet_row_group_size', 2048, schema => 'main')"
+        - "CALL point_profile.set_option('parquet_compression', 'zstd', schema => 'main')"
+      # 他のデータセットの表を読む stg。ビューにすると利用者の手元に無いカタログを指し、
+      # テーブルにすると同じ行を 2 重に持つので、ephemeral にする
+      stg:
+        +materialized: ephemeral
+      mart:
+        +materialized: table
+        # 1 次メッシュ (mesh1_code=…/) ごとにファイルを分ける。DuckDB は分けて書くとき並列に書くと
+        # 並びが崩れ、1 つのメッシュの行が多くの行グループに散るので、1 スレッドで書き、
+        # 書き出しの区切りを行グループ (2,048 行) の倍数にして並びを保つ
+        use_district: &by_mesh1
+          +partitioned_by: mesh1_code
+          +pre-hook:
+            - "SET threads = 1"
+            - "SET partitioned_write_flush_threshold = 491520"
+          +post-hook:
+            - "RESET threads"
+            - "RESET partitioned_write_flush_threshold"
+        inundation: *by_mesh1
+        liquefaction: *by_mesh1
+        landslide: *by_mesh1
