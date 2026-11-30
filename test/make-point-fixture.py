@@ -12,7 +12,6 @@ dbt compile で組み立てた point_profile のモデルの SQL を、元のデ
 """
 
 import json
-import re
 import shutil
 from pathlib import Path
 
@@ -55,12 +54,6 @@ con = duckdb.connect()
 con.execute("INSTALL spatial; LOAD spatial; INSTALL ducklake; LOAD ducklake; INSTALL httpfs; LOAD httpfs")
 for name in ["nlftp", "reinfolib"]:
     con.execute(f"ATTACH '{DATA.format(name)}' AS {name} (READ_ONLY)")
-macros = re.search(
-    r"{% macro create_mesh_macros\(\) %}(.*?){% endmacro %}",
-    (ROOT / "macros" / "mesh.sql").read_text(),
-    re.S,
-).group(1)
-con.execute(macros)
 
 
 def model(name: str) -> str:
