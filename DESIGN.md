@@ -1,6 +1,6 @@
 # プロファイル API
 
-地域コードか法人番号を渡すと、その地域・法人のよく使う指標を 1 回で返す API の設計。
+地域コードか法人番号を渡すと、その地域・法人のよく使う指標を 1 回で返す API の設計。座標を渡すと、その地点の土地の属性 (用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向) を返す。
 ジオコーダー (geocoder.queria.io) と法人名寄せ (company-resolver.queria.io) と同じく、独立した Worker として profile.queria.io で出す。
 
 ## 何を返すか
@@ -11,10 +11,13 @@
 | `POST /v1/areas/batch` | 上と同じコードを 100 件まで | 同じ形の配列 |
 | `GET /v1/companies/{corporate_number}` | 法人番号 (13 桁) | `queria/company_profile` の `profile.company` の 1 行 |
 | `POST /v1/companies/batch` | 法人番号を 100 件まで | 同じ形の配列 |
+| `GET /v1/points?lat=&lng=` | 緯度・経度 | `queria/point_profile` の、点を含む区域・メッシュの行 |
+| `POST /v1/points/batch` | 緯度・経度を 20 件まで | 同じ形の配列 |
 
 - 返すのはデータセットの 1 行だけ。API で値を計算しない。指標を増やすときはデータセットに列を足す
 - 任意のテーブルを引く汎用の API は作らない。キーの順に並べ、行グループを小さく書いたテーブルしか Range で速く引けないため。自由な集計は MCP の query と CLI で行う
-- 住所や企業名からの引き当ては、ジオコーダーと法人名寄せの役目。プロファイル API は ID (地域コード・法人番号) を受けるだけにし、名前や住所の検索は持たない
+- 住所や企業名からの引き当ては、ジオコーダーと法人名寄せの役目。プロファイル API は ID (地域コード・法人番号) と座標を受けるだけにし、名前や住所の検索は持たない
+- 座標から地域コードを出すのはジオコーダーの逆引き (`/v1/reverse`)、座標の周りの駅や施設を探すのは場所の検索 (places-search の `/v1/nearby`) の役目。`/v1/points` は点を含む区域・メッシュの行を返すだけにし、地域コード・周りの地点・半径での集計は返さない
 
 ## 応答の形
 
@@ -45,6 +48,63 @@
 - 値が無い指標は `value: null` で返し、キーは省かない。項目の有無で分岐させないため
 - バッチは入力の順に並べ、見つからないキーは `{"code": "...", "error": {"code": "not_found", ...}}` の要素にする。1 件の不正で全体を失敗させない
 
+## 地点の属性 (`/v1/points`)
+
+```json
+{
+  "point": { "lat": 35.679165, "lng": 139.831455 },
+  "use_district": {
+    "value": { "use_district": "準工業地域", "use_district_code": 11, "floor_area_ratio": 200, "building_coverage_ratio": 60 },
+    "covered": true, "as_of": "2025", "source": "reinfolib.urban_planning.mart_use_districts"
+  },
+  "inundation": {
+    "flood": {
+      "value": {
+        "depth_label": "3m以上5m未満", "depth_min_m": 3, "depth_max_m": 5,
+        "rivers": [
+          { "river_name": "荒川", "depth_label": "3m以上5m未満", "depth_min_m": 3, "depth_max_m": 5 },
+          { "river_name": "旧中川", "depth_label": "0.5m以上3m未満", "depth_min_m": 0.5, "depth_max_m": 3 }
+        ]
+      },
+      "covered": true, "as_of": "2025", "source": "nlftp.hazard.flood_inundation"
+    },
+    "pluvial_flood": { "value": null, "covered": false, "as_of": null, "source": "nlftp.hazard.pluvial_flood_inundation" },
+    "storm_surge": { "value": { "depth_label": "5m以上10m未満", "depth_min_m": 5, "depth_max_m": 10 }, "covered": true, "as_of": "2023", "source": "nlftp.hazard.storm_surge_inundation" },
+    "tsunami": { "value": null, "covered": false, "as_of": null, "source": "nlftp.hazard.tsunami_inundation" }
+  },
+  "landslide": { "value": [], "covered": true, "as_of": null, "source": "nlftp.hazard.landslide_hazard_area" },
+  "liquefaction": {
+    "value": { "mesh_code": "5339461644", "landform": "埋立地", "liquefaction_level": 5, "liquefaction_note": "液状化しやすい" },
+    "covered": true, "as_of": null, "source": "reinfolib.disaster.mart_liquefaction_tendency"
+  },
+  "dataset": { "name": "queria/point_profile", "version": "…" }
+}
+```
+
+- 項目はどれも `value`・`covered`・`as_of`・`source` の形。`value` は元のテーブルの行の値で、API で計算しない
+- `covered` は、その地域の区域のデータを収録しているか。`value` が null のとき、`covered` が true なら区域の外、false なら収録していない地域で分からない、null なら判定できない (洪水は河川ごとに作られていて、地域で収録を数えられない)。区域のデータは提供元がオープンデータとした地域だけなので、「区域の外」と「収録していない」を分けないと、収録の無い地域が安全に見える
+- 収録は `coverage` の表 (用途地域・内水は市区町村、高潮・津波・土砂災害は都道府県) と、点の市区町村・都道府県で判定する。点の市区町村・都道府県は、ジオコーダーの逆引きと同じ境界タイル (R2 の `queria-assets` の `boundaries/`) を同じ読み方で読んで出す (`src/boundary.ts`)。応答には出さない (地域コードはジオコーダーの役目)
+- 浸水は種類ごとに、点を含む区域のうち浸水深の下限の最も大きいものを返す。洪水は河川ごとに区域が重なるので、河川ごとの浸水深も深い順に `rivers` で返す
+- 土砂災害は警戒区域と特別警戒区域が重なるので、点を含む区域を全部返す
+- 範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えない (元のテーブルの説明と同じ)
+- 標高は元のデータセットが無いので、取り込んでから足す
+
+### 索引 (`queria/point_profile`)
+
+このリポジトリの直下の dbt で作る (`models/`・`scripts/build.sh`)。元は Queria の公開データセット (nlftp・reinfolib) で、取得はしない。毎月 `.github/workflows/sync.yml` が作り直す。
+
+| テーブル | 中身 | 分け方・並び |
+| --- | --- | --- |
+| `main.use_district` | 用途地域の多角形を 3 次メッシュ (1km) で切ったもの | 1 次メッシュごとのファイル、3 次メッシュコードの順、行グループ 2,048 行 |
+| `main.inundation` | 洪水・内水・高潮・津波の浸水想定区域を 1 つにし、3 次メッシュで切ったもの | 同上 |
+| `main.landslide` | 土砂災害警戒区域・特別警戒区域を 3 次メッシュで切ったもの | 同上 |
+| `main.liquefaction` | 液状化の発生傾向 (250m メッシュ) | 1 次メッシュごとのファイル、250m メッシュコードの順 |
+| `main.coverage` | 区域のデータを収録している地域 | 1 ファイル (丸ごと読む) |
+
+- Worker は点の 3 次メッシュのコードを出し、そのメッシュのファイルの行グループだけを読んで、点が多角形に入るかを JS で判定する。区域をメッシュで切っておくと、1 行の多角形が小さくなり、点のメッシュの行だけを読めば済む
+- PMTiles にしないのは、tippecanoe の作成と R2 へのアップロードを Sync の外で行うことになり、FDL の `refs/heads/main` に従って読む先が切り替わらないため。Parquet なら他の表と同じく、Sync で main が進めば読む先も切り替わる
+- メッシュコードの式は `macros/mesh.sql` と `src/mesh.ts` で同じにする
+
 ## データの読み方
 
 ジオコーダー・法人名寄せと同じく、DuckDB もカタログも使わず、R2 の Parquet を Range で読む。
@@ -64,13 +124,14 @@
 ## Worker
 
 - Cloudflare Workers の 1 本 (queria-profile) で、profile.queria.io で受ける。DuckDB もデータベースも使わない
-- 匿名で呼べる。IP ごとの回数の上限 (Rate Limiting のバインディング) は費用を守るためのもので、ふつうの使い方では当たらない高さにする
+- 匿名で呼べる。地点のバッチは 1 地点で R2 を 10 回ほど読むので、上限を 20 件にする。IP ごとの回数の上限 (Rate Limiting のバインディング) は費用を守るためのもので、ふつうの使い方では当たらない高さにする
 - CORS は全開 (`Access-Control-Allow-Origin: *`)。cookie を読まない
-- データセット (area_profile・company_profile) とは別のリポジトリに置く。列・並び・ファイルの分け方はデータセットの `dbt_project.yml` が決めるので、片方を変えるときはもう片方も直す
+- area_profile・company_profile は別のリポジトリに置く。列・並び・ファイルの分け方はデータセットの `dbt_project.yml` が決めるので、片方を変えるときはもう片方も直す。point_profile はこの API だけが読む索引なので、このリポジトリの直下に置く
 
 ## 決めたこと
 
-- パスは `/v1/areas/{code}`・`/v1/companies/{corporate_number}` の 2 本とバッチ
+- パスは `/v1/areas/{code}`・`/v1/companies/{corporate_number}`・`/v1/points` の 3 本とバッチ
+- 地点の属性は、点を含む区域・メッシュの行を返すだけにする。最寄り駅・避難場所など周りの地点は場所の検索 (places-search) に、地域の統計は `/v1/areas` に置く
 - 値ごとに時点と出典を返す
 - データセットは分けたまま (引き当て = geocoder・company_resolver、属性 = area_profile・company_profile) にし、ID だけでつなぐ
 

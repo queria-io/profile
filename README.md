@@ -2,6 +2,8 @@
 
 地域コードか法人番号を渡すと、その地域・法人のよく使う指標を、時点と出典つきで返す API です。値は Queria の公開データセット `queria/area_profile` と `queria/company_profile` の 1 行です。
 
+座標を渡すと、その地点の用途地域・浸水想定区域 (洪水・内水・高潮・津波)・土砂災害警戒区域・液状化の傾向を返します。値は `queria/point_profile` の、点を含む区域・メッシュの行です。範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。
+
 ## 使い方
 
 ```bash
@@ -11,6 +13,9 @@ curl https://profile.queria.io/v1/areas/08220
 curl https://profile.queria.io/v1/companies/1180301018771
 # 100 件までまとめて
 curl -X POST https://profile.queria.io/v1/areas/batch -d '{"codes":["08220","13101"]}'
+# 地点 (緯度・経度)。まとめて引くときは 20 件まで
+curl 'https://profile.queria.io/v1/points?lat=36.0825&lng=140.1114'
+curl -X POST https://profile.queria.io/v1/points/batch -d '{"points":[{"lat":36.0825,"lng":140.1114}]}'
 ```
 
 住所や企業名から ID を引くには、ジオコーダー (geocoder.queria.io) と法人名寄せ API (company-resolver.queria.io) を使います。応答の形とデータの読み方は [DESIGN.md](DESIGN.md) にあります。
@@ -24,4 +29,14 @@ pnpm typecheck
 pnpm check       # oxlint + oxfmt --check
 ```
 
-テストのデータは `test/make-fixture.py` が作ります。
+テストのデータは `test/make-fixture.py` (地域・法人) と `test/make-point-fixture.py` (地点) が作ります。
+
+## 地点の索引 (`queria/point_profile`)
+
+このリポジトリの直下が、`/v1/points` が読む索引のデータセットです。Queria の公開データセット (nlftp・reinfolib) を dbt で読み、区域を 3 次メッシュで切り分けて並べます。毎月 `.github/workflows/sync.yml` が作り直します。
+
+```bash
+git clone https://github.com/queria-io/dataset-shared.git shared   # 初回のみ
+uv sync
+scripts/build.sh     # dbt で作って fdl commit・push
+```

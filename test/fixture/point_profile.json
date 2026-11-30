@@ -1,0 +1,26 @@
+{
+  "version": "fixture",
+  "tables": {
+    "main.use_district": [
+      "point/use_district/mesh1_code=5239/data_0.parquet",
+      "point/use_district/mesh1_code=5339/data_0.parquet",
+      "point/use_district/mesh1_code=5340/data_0.parquet",
+      "point/use_district/mesh1_code=5440/data_0.parquet"
+    ],
+    "main.inundation": [
+      "point/inundation/mesh1_code=5239/data_0.parquet",
+      "point/inundation/mesh1_code=5339/data_0.parquet",
+      "point/inundation/mesh1_code=5440/data_0.parquet"
+    ],
+    "main.liquefaction": [
+      "point/liquefaction/mesh1_code=5239/data_0.parquet",
+      "point/liquefaction/mesh1_code=5339/data_0.parquet",
+      "point/liquefaction/mesh1_code=5440/data_0.parquet"
+    ],
+    "main.landslide": [
+      "point/landslide/mesh1_code=5339/data_0.parquet",
+      "point/landslide/mesh1_code=5440/data_0.parquet"
+    ],
+    "main.coverage": ["point/coverage.parquet"]
+  }
+}

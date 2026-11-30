@@ -1,10 +1,11 @@
 // プロファイル API (DESIGN.md)。地域コード・法人番号から、area_profile・company_profile の 1 行を返す。
-// 匿名で呼べる。回数の上限は IP ごと
+// 座標からは、その地点の属性を point_profile から返す。匿名で呼べる。回数の上限は IP ごと
 import { type ReadLog } from "./parquet";
+import { findPoint, type PointEnv } from "./points";
 import { findAreas, findCompanies } from "./profile";
 import { loadIndex } from "./source";
 
-export type Env = {
+export type Env = PointEnv & {
   /** データセットの置き場 (R2) */
   DATA: R2Bucket;
   /** area_profile の FDL のリポジトリ (「…/」) か目録 (「….json」)。src/source.ts */
@@ -17,6 +18,8 @@ export type Env = {
 
 /** バッチで受けるキーの数の上限 */
 export const MAX_BATCH = 100;
+/** 地点のバッチで受ける点の数の上限。1 地点で R2 を 10 回ほど読むので、地域・法人より少なくする */
+export const MAX_POINT_BATCH = 20;
 
 const HEADERS = {
   "content-type": "application/json; charset=utf-8",
@@ -45,9 +48,65 @@ const readCodes = async (request: Request): Promise<string[] | null> => {
   return Array.isArray(codes) && codes.every((c) => typeof c === "string") ? codes : null;
 };
 
+type Coordinates = { lat: number; lng: number };
+
+/** 緯度・経度。数値で範囲に収まれば小数 6 桁 (約 10cm) に丸めて返す */
+const coordinates = (lat: unknown, lng: unknown): Coordinates | null => {
+  const [y, x] = [lat, lng].map((v) =>
+    typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN,
+  );
+  return Number.isFinite(y) && Number.isFinite(x) && Math.abs(y) <= 90 && Math.abs(x) <= 180
+    ? { lat: Math.round(y * 1e6) / 1e6, lng: Math.round(x * 1e6) / 1e6 }
+    : null;
+};
+
+const INVALID_POINT = "lat (緯度) と lng (経度) を数値で渡してください";
+
+/** バッチの本文 ({ "points": [{ "lat", "lng" }] }) を読む。不正なら null */
+const readPoints = async (request: Request): Promise<unknown[] | null> => {
+  const body: unknown = await request.json().catch(() => null);
+  const points = (body as { points?: unknown } | null)?.points;
+  return Array.isArray(points) ? points : null;
+};
+
+const points = async (request: Request, env: Env, key: string | undefined, log: ReadLog) => {
+  if (key === "batch") {
+    if (request.method !== "POST") return error(405, "method_not_allowed", "POST で呼んでください");
+    const list = await readPoints(request);
+    if (!list) {
+      return error(
+        400,
+        "invalid_body",
+        '本文は {"points": [{"lat": 0, "lng": 0}]} の形にしてください',
+      );
+    }
+    if (list.length > MAX_POINT_BATCH) {
+      return error(400, "too_many_points", `1 回に ${MAX_POINT_BATCH} 件までです`);
+    }
+    const results = await Promise.all(
+      list.map((p) => {
+        const c = coordinates((p as Partial<Coordinates>)?.lat, (p as Partial<Coordinates>)?.lng);
+        return c
+          ? findPoint(env, c.lng, c.lat, log)
+          : { point: p, error: { code: "invalid_point", message: INVALID_POINT } };
+      }),
+    );
+    return json({ results });
+  }
+  if (key !== undefined) return error(404, "not_found", "このパスはありません");
+  if (request.method !== "GET") return error(405, "method_not_allowed", "GET で呼んでください");
+  const params = new URL(request.url).searchParams;
+  const c = coordinates(params.get("lat"), params.get("lng"));
+  if (!c) return error(400, "invalid_point", INVALID_POINT);
+  return json(await findPoint(env, c.lng, c.lat, log));
+};
+
 const route = async (request: Request, env: Env, log: ReadLog): Promise<Response> => {
   const { pathname } = new URL(request.url);
   const [, v1, kind, key, ...rest] = pathname.split("/");
+  if (v1 === "v1" && kind === "points" && rest.length === 0) {
+    return points(request, env, key || undefined, log);
+  }
   if (v1 !== "v1" || rest.length > 0 || (kind !== "areas" && kind !== "companies") || !key) {
     return error(404, "not_found", "このパスはありません");
   }

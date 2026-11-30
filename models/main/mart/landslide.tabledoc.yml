@@ -1,0 +1,42 @@
+$schema: https://tabledoc.queria.io/schemas/table/v1.json
+title: 土砂災害警戒区域（メッシュ別）
+description: |-
+  土砂災害警戒区域・特別警戒区域の多角形を 3 次メッシュで切り分けた表です。元は nlftp の hazard.landslide_hazard_area（A33）です。
+
+  - 警戒区域と特別警戒区域は同じ場所に重なります
+  - 提供元がオープンデータとした都道府県だけです。収録している都道府県は coverage の layer が landslide の行です
+sources: [ksj]
+columns:
+  - name: mesh1_code
+    title: 1 次メッシュコード
+    description: 4 桁。ファイルはこの値ごとに分けている
+  - name: mesh_code
+    title: 3 次メッシュコード
+    description: 8 桁。この行の区域が入る 1km メッシュ
+    entity: mesh
+  - name: phenomenon_code
+    title: 現象の種類コード
+    description: 1=急傾斜地の崩壊、2=土石流、3=地滑り
+    dimension: categorical
+  - name: phenomenon
+    title: 現象の種類
+    dimension: categorical
+  - name: zone_code
+    title: 区域コード
+    description: 1=警戒区域（指定済）、2=特別警戒区域（指定済）、3=警戒区域（指定前）、4=特別警戒区域（指定前）
+    dimension: categorical
+  - name: zone_type
+    title: 区域の種類
+    description: 土砂災害警戒区域 または 土砂災害特別警戒区域
+    dimension: categorical
+  - name: is_designated
+    title: 指定済み
+    description: false は基礎調査結果の公表段階で指定前
+  - name: zone_name
+    title: 区域の名称
+  - name: as_of
+    title: 時点
+    description: 元のデータの年度
+  - name: geometry
+    title: 区域
+    description: EPSG:6668。元の区域を 3 次メッシュの範囲で切ったもの

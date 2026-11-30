@@ -1,0 +1,46 @@
+$schema: https://tabledoc.queria.io/schemas/dataset/v1.json
+name: point_profile
+title: 地点カルテ
+description: |-
+  座標から、その地点の用途地域・浸水想定区域（洪水・内水・高潮・津波）・土砂災害警戒区域・液状化の傾向を引くための索引です。区域の多角形を 3 次メッシュ（1km）で切り分け、メッシュコードの順に並べています。Queria のプロファイル API（profile.queria.io の /v1/points）がこのテーブルを読みます。
+
+  - 値は元のテーブルのまま持ちます。区域は 3 次メッシュの境界で切っているので、1 つの区域が複数の行に分かれます。面積や区域の数を数えるときは元のテーブルを使ってください
+  - 範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません
+
+  出典：「国土数値情報（洪水浸水想定区域・内水浸水想定区域・高潮浸水想定区域・津波浸水想定・土砂災害警戒区域・行政区域）」（国土交通省）、「不動産情報ライブラリ（都市計画決定GISデータ・地形区分に基づく液状化の発生傾向図）」（国土交通省）。Queria が加工したものです。
+topics:
+  - 地点
+  - 用途地域
+  - 浸水想定区域
+  - 洪水
+  - 高潮
+  - 津波
+  - 土砂災害
+  - 液状化
+  - ハザード
+language: ja
+licenses:
+  - JP-MLIT-NLFTP
+  - JP-GOV-STD-2.0
+
+sources:
+  - id: ksj
+    title: 国土数値情報（国土交通省）
+    url: https://nlftp.mlit.go.jp/ksj/
+  - id: reinfolib
+    title: 不動産情報ライブラリ（国土交通省）
+    url: https://www.reinfolib.mlit.go.jp/
+
+contributors:
+  - id: mlit
+    title: 国土交通省
+    url: https://www.mlit.go.jp/
+    roles: [rightsHolder]
+
+spatial_coverage: [JP]
+update_frequency: monthly
+schemas:
+  - name: main
+    title: メイン
+
+synonyms: [地点カルテ, ハザード, 地点の属性, 用途地域 判定]

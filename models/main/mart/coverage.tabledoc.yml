@@ -1,0 +1,17 @@
+$schema: https://tabledoc.queria.io/schemas/table/v1.json
+title: 収録している地域
+description: |-
+  区域のデータを収録している地域の一覧です。区域の表に行が無い地点が「区域の外」か「収録していない地域」かを、この表で分けます。
+
+  - 用途地域と内水は市区町村、高潮・津波・土砂災害は都道府県で数えます
+  - 市区町村は政令指定都市の区のコードで持ちます。市のコードで収録している区域は、その市の区すべての行にしています
+  - 洪水は河川ごとに作られていて、地域で収録を数えられないので行がありません
+sources: [ksj, reinfolib]
+columns:
+  - name: layer
+    title: 区域の種類
+    description: use_district・pluvial_flood・storm_surge・tsunami・landslide
+    dimension: categorical
+  - name: area_code
+    title: 地域コード
+    description: 市区町村コード（5 桁）か都道府県コード（2 桁）

@@ -12,8 +12,11 @@
     "fix": "oxlint --fix && oxfmt ."
   },
   "dependencies": {
+    "@mapbox/vector-tile": "^3.0.0",
     "fzstd": "^0.1.1",
-    "hyparquet": "^1.33.0"
+    "hyparquet": "^1.33.0",
+    "pbf": "^5.2.1",
+    "pmtiles": "^4.5.0"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.23.0",

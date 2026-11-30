@@ -4,6 +4,9 @@ declare namespace Cloudflare {
     DATA: R2Bucket;
     AREA_PROFILE_SOURCE: string;
     COMPANY_PROFILE_SOURCE: string;
+    POINT_PROFILE_SOURCE: string;
+    BOUNDARIES: R2Bucket;
+    BOUNDARY_TILES_FILE: string;
   }
   interface GlobalProps {
     mainModule: typeof import("../src/index");
