@@ -113,7 +113,7 @@
 
 ## データの読み方
 
-ジオコーダー・法人名寄せと同じく、DuckDB もカタログも使わず、Parquet を Range で読む。データセットは data.queria.io の `datasets/queria/<名前>/` を、Queria の API 用のトークン (`{"data":["service"]}` の権限を持つもの、secret の `QUERIA_TOKEN`) を付けて data-gateway へのサービスバインディング (`GATEWAY`) で読む。R2 のバインディングでデータセットを読まない。
+ジオコーダー・法人名寄せと同じく、DuckDB もカタログも使わず、Parquet を Range で読む。データセットは data.queria.io の `datasets/queria/<名前>/` を、data-gateway へのサービスバインディング (`GATEWAY`、entrypoint は `Internal`) で読む。この入口は同じ Cloudflare アカウントの Worker 用で、トークンなしで公開データを読める。R2 のバインディングでデータセットを読まない。
 
 - 読むファイルは、FDL のリポジトリの `refs/heads/main` が指すバージョンの `tables.json` から引く。読み方はジオコーダー・法人名寄せと同じく fdl-js (`@queria-io/fdl-js`) に任せ、FDL の形が変わっても fdl-js を上げれば読めるようにする。毎月の Sync で main が進めば、デプロイなしで読む先が切り替わる。一覧は 5 分覚えておき、読み直しに失敗したら前の一覧を使い続ける
 - データセット側で、テーブルをキーで分けて書き、行グループを小さくする。Worker は 1 件の問い合わせで、フッター 1 回と行グループ 1 つだけを読む

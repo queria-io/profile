@@ -11,9 +11,11 @@
   "routes": [{ "pattern": "profile.queria.io", "custom_domain": true }],
   // 境界タイル (boundaries/)。geocoder の逆引きと同じファイルを読む (src/boundary.ts)
   "r2_buckets": [{ "binding": "BOUNDARIES", "bucket_name": "queria-assets" }],
-  // データセットは data.queria.io を名前で、Queria の API トークン (secret の QUERIA_TOKEN) を付けて
-  // data-gateway へのサービスバインディングで読む。refs/heads/main が指すバージョンを読む (src/source.ts)
-  "services": [{ "binding": "GATEWAY", "service": "queria-data-gateway" }],
+  // データセットは data.queria.io を名前で、data-gateway へのサービスバインディングで読む。entrypoint の Internal は
+  // Queria の API の Worker 用の入口で、トークンなしで公開データを読める。refs/heads/main が指すバージョンを読む (src/source.ts)
+  "services": [
+    { "binding": "GATEWAY", "service": "queria-data-gateway", "entrypoint": "Internal" },
+  ],
   "vars": {
     "DATA_URL": "https://data.queria.io/",
     "AREA_PROFILE_SOURCE": "datasets/queria/area_profile/",
