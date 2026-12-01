@@ -1,6 +1,7 @@
 // プロファイル API (DESIGN.md)。地域コード・法人番号から、area_profile・company_profile の 1 行を返す。
-// 座標からは、その地点の属性を point_profile から返す。匿名で呼べる。回数の上限は IP ごと
+// 座標からは、その地点の属性を point_profile から返す。/v1/* は API キーを照合してから処理する (src/keys.ts)
 import { urlBucket } from "./boundary";
+import { checkKey, type KeyService } from "./keys";
 import { DOCS_HTML, openapi } from "./openapi";
 import { type ReadLog } from "./parquet";
 import { findPoint, type PointEnv } from "./points";
@@ -12,8 +13,8 @@ export type Env = PointEnv & {
   AREA_PROFILE_SOURCE: string;
   /** company_profile の置き場。同上 */
   COMPANY_PROFILE_SOURCE: string;
-  /** IP ごとの回数の上限。テストでは無い */
-  LIMITER?: RateLimit;
+  /** API キーの照合と回数の上限 (src/keys.ts)。無ければ照合しない (手元) */
+  KEYS?: KeyService;
   /** 境界タイルを R2 の BOUNDARIES でなくこの URL から読む (手元の開発用、wrangler.dev.jsonc) */
   ASSETS_URL?: string;
 };
@@ -158,10 +159,10 @@ export default {
       waitUntil: (p: Promise<unknown>) => ctx.waitUntil(p),
     };
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: HEADERS });
-    // 鍵は呼んだ元の IP。上限は Cloudflare の拠点ごとに数えるので目安
-    const ip = request.headers.get("cf-connecting-ip");
-    if (env.LIMITER && ip && !(await env.LIMITER.limit({ key: ip })).success) {
-      return error(429, "rate_limited", "呼び出しが多すぎます。時間をおいてください");
+    // API キーと Origin を照合し、回数の上限を数える。データを読む前に断る
+    if (new URL(request.url).pathname.startsWith("/v1/")) {
+      const checked = await checkKey(env.KEYS, "profile", request);
+      if (!checked.ok) return error(checked.status, checked.code, checked.message);
     }
     const log: ReadLog = { reads: 0, bytes: 0 };
     const started = Date.now();

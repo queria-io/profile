@@ -27,7 +27,13 @@ const object = (properties: Record<string, object>, required = Object.keys(prope
 
 const ERRORS = {
   400: error("入力が不正 (code: invalid_request)。どの項目が悪いかは message に書く"),
-  429: error("回数の上限を超えた (code: rate_limited)"),
+  401: error("API キーが正しくない (code: invalid_key)"),
+  403: error(
+    "キーが止められている (code: key_suspended) か、キーに登録していない Origin から呼んだ (code: origin_not_allowed)",
+  ),
+  429: error(
+    "回数の上限を超えた (code: rate_limited)。無料のキーは 1 分に 300 回・1 日 5 万回、Pro のキーは 1 分に 3,000 回、キーなしは IP アドレスごとに 1 分に 10 回・1 日 100 回",
+  ),
   500: error("サーバーの問題 (code: internal)"),
 };
 
@@ -94,7 +100,7 @@ export const openapi = {
     title: "Queria Profile API",
     version: API_VERSION,
     description:
-      "地域コードか法人番号を渡すと、その地域・法人のよく使う指標を返します。座標を渡すと、その地点の用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。結果を公開するときは source.attribution を一緒に表示してください。地点の属性の区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。",
+      "地域コードか法人番号を渡すと、その地域・法人のよく使う指標を返します。座標を渡すと、その地点の用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。API キーを key のクエリか Authorization: Bearer で渡してください。キーは queria.io の設定 (https://queria.io/settings/developer-keys) でログインして発行します。ブラウザから呼ぶときは、呼び出し元の Origin をキーに登録します。無料のキーで結果を公開するときは source.attribution を一緒に表示してください。地点の属性の区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。",
   },
   servers: [{ url: "https://profile.queria.io" }],
   paths: {
@@ -153,7 +159,12 @@ export const openapi = {
       POINT_NOTE,
     ),
   },
+  security: [{ ApiKeyQuery: [] }, { ApiKeyBearer: [] }, {}],
   components: {
+    securitySchemes: {
+      ApiKeyQuery: { type: "apiKey", in: "query", name: "key" },
+      ApiKeyBearer: { type: "http", scheme: "bearer" },
+    },
     schemas: {
       Error: object({
         error: object({
@@ -161,6 +172,9 @@ export const openapi = {
             type: "string",
             enum: [
               "invalid_request",
+              "invalid_key",
+              "key_suspended",
+              "origin_not_allowed",
               "not_found",
               "method_not_allowed",
               "rate_limited",
