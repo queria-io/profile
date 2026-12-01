@@ -58,6 +58,10 @@ for name in ["nlftp", "reinfolib"]:
 
 def model(name: str) -> str:
     sql = (COMPILED / f"{name}.sql").read_text()
+    if name == "inundation":
+        # 浸水のモデルの本体は最初の緯度の帯 (mesh1_code の先頭 2 桁が 51 未満) だけで、残りの帯は post-hook が足す。
+        # テストの範囲は狭いので、帯の上限を外して 1 回で作る
+        sql = sql.replace("< 51", "< 100")
     for table, where in FILTERS.items():
         sql = sql.replace(f"FROM {table}\n", f"FROM (SELECT * FROM {table} WHERE {where})\n")
     return sql
