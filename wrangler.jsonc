@@ -26,6 +26,5 @@
     // 境界タイルのファイル名。geocoder の wrangler.jsonc と同じものにする
     "BOUNDARY_TILES_FILE": "boundaries-20261027.pmtiles",
   },
-  // IP ごとの回数の上限 (src/index.ts)。費用を守るためのもので、ふつうの使い方では当たらない高さ
   "observability": { "enabled": true, "head_sampling_rate": 1 },
 }

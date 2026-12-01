@@ -159,15 +159,20 @@ export default {
       waitUntil: (p: Promise<unknown>) => ctx.waitUntil(p),
     };
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: HEADERS });
-    // API キーと Origin を照合し、回数の上限を数える。データを読む前に断る
-    if (new URL(request.url).pathname.startsWith("/v1/")) {
-      const checked = await checkKey(env.KEYS, "profile", request);
-      if (!checked.ok) return error(checked.status, checked.code, checked.message);
-    }
     const log: ReadLog = { reads: 0, bytes: 0 };
     const started = Date.now();
     try {
-      const response = await route(request, env, log);
+      // API キーと Origin を照合し、回数の上限を数える。データを読む前に断る。
+      // 照合の Worker が落ちたときも、ほかの失敗と同じ JSON の 500 で返す
+      const checked = new URL(request.url).pathname.startsWith("/v1/")
+        ? await checkKey(env.KEYS, "profile", request)
+        : null;
+      const response =
+        checked && !checked.ok
+          ? json({ error: { code: checked.code, message: checked.message } }, checked.status, {
+              "cache-control": "no-store",
+            })
+          : await route(request, env, log);
       console.log(
         JSON.stringify({
           path: new URL(request.url).pathname,

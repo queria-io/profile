@@ -28,6 +28,24 @@ describe("API キー", () => {
     expect(seen).toEqual([{ api: "profile", key: "qa_x", origin: null, ip: null }]);
   });
 
+  it("照合の Worker が失敗したら、JSON の 500 で返す", async () => {
+    const KEYS = {
+      check: async (): Promise<never> => {
+        throw new Error("unavailable");
+      },
+    };
+    const response = await worker.fetch(
+      new Request("https://profile.test/v1/areas/08220"),
+      { ...env, KEYS },
+      ctx,
+    );
+    expect(response.status).toBe(500);
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    expect(await response.json()).toEqual({
+      error: { code: "internal", message: "サーバーで問題が起きました" },
+    });
+  });
+
   it("仕様書は照合しない", async () => {
     const KEYS = {
       check: async () => ({ ok: false, status: 401, code: "invalid_key", message: "no" }) as const,
