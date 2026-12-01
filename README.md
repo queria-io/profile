@@ -33,6 +33,8 @@ pnpm check       # oxlint + oxfmt --check
 
 テストのデータは `test/make-fixture.py` (地域・法人) と `test/make-point-fixture.py` (地点) が作ります。
 
+本物のデータで API を手元で動かす方法 (`pnpm dev`) と、開発への参加の手順は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
+
 ## 地点の索引 (`queria/point_profile`)
 
 このリポジトリの直下が、`/v1/points` が読む索引のデータセットです。Queria の公開データセット (nlftp・reinfolib) を dbt で読み、区域を 3 次メッシュで切り分けて並べます。毎月 `.github/workflows/sync.yml` が作り直します。

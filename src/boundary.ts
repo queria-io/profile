@@ -85,6 +85,23 @@ class R2Source implements Source {
   }
 }
 
+/**
+ * 境界タイルを R2 でなく URL から HTTP の Range で読むバケット (手元の開発用、wrangler.dev.jsonc の ASSETS_URL)。
+ * R2Source が使う get (range つき) だけを持つ
+ */
+export const urlBucket = (base: string): R2Bucket =>
+  ({
+    get: async (key: string, options?: { range?: { offset: number; length: number } }) => {
+      const headers = new Headers();
+      const range = options?.range;
+      if (range) headers.set("Range", `bytes=${range.offset}-${range.offset + range.length - 1}`);
+      const res = await fetch(base + key, { headers });
+      if (res.status === 404) return null;
+      if (!res.ok || (range && res.status !== 206)) throw new Error(`${res.status} ${base}${key}`);
+      return Object.assign(res, { etag: res.headers.get("ETag") ?? undefined });
+    },
+  }) as unknown as R2Bucket;
+
 // ヘッダとディレクトリは isolate の中で使い回す。問い合わせごとに読み直すと R2 の往復が増える。
 // キャッシュはファイルのキーで引くので、PMTiles は問い合わせごとに作り、読んだ回数をその問い合わせの log に数える
 const cache = new ResolvedValueCache(25, undefined);

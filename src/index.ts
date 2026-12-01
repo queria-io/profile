@@ -1,5 +1,6 @@
 // プロファイル API (DESIGN.md)。地域コード・法人番号から、area_profile・company_profile の 1 行を返す。
 // 座標からは、その地点の属性を point_profile から返す。匿名で呼べる。回数の上限は IP ごと
+import { urlBucket } from "./boundary";
 import { DOCS_HTML, openapi } from "./openapi";
 import { type ReadLog } from "./parquet";
 import { findPoint, type PointEnv } from "./points";
@@ -13,12 +14,14 @@ export type Env = PointEnv & {
   COMPANY_PROFILE_SOURCE: string;
   /** IP ごとの回数の上限。テストでは無い */
   LIMITER?: RateLimit;
+  /** 境界タイルを R2 の BOUNDARIES でなくこの URL から読む (手元の開発用、wrangler.dev.jsonc) */
+  ASSETS_URL?: string;
 };
 
 /** バッチで受けるキーの数の上限 */
-export const MAX_BATCH = 100;
+const MAX_BATCH = 100;
 /** 地点のバッチで受ける点の数の上限。1 地点で R2 を 10 回ほど読むので、地域・法人より少なくする */
-export const MAX_POINT_BATCH = 20;
+const MAX_POINT_BATCH = 20;
 
 const HEADERS = {
   "content-type": "application/json; charset=utf-8",
@@ -149,7 +152,11 @@ const route = async (request: Request, env: Env, log: ReadLog): Promise<Response
 
 export default {
   async fetch(request, rawEnv, ctx): Promise<Response> {
-    const env = { ...rawEnv, waitUntil: (p: Promise<unknown>) => ctx.waitUntil(p) };
+    const env = {
+      ...rawEnv,
+      BOUNDARIES: rawEnv.ASSETS_URL ? urlBucket(rawEnv.ASSETS_URL) : rawEnv.BOUNDARIES,
+      waitUntil: (p: Promise<unknown>) => ctx.waitUntil(p),
+    };
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: HEADERS });
     // 鍵は呼んだ元の IP。上限は Cloudflare の拠点ごとに数えるので目安
     const ip = request.headers.get("cf-connecting-ip");
