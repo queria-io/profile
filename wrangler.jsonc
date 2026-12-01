@@ -15,6 +15,8 @@
   // Queria の API の Worker 用の入口で、トークンなしで公開データを読める。refs/heads/main が指すバージョンを読む (src/source.ts)
   "services": [
     { "binding": "GATEWAY", "service": "queria-data-gateway", "entrypoint": "Internal" },
+    // API キーの照合と回数の上限 (src/keys.ts)。queria.io の queria-api-keys
+    { "binding": "KEYS", "service": "queria-api-keys" },
   ],
   "vars": {
     "DATA_URL": "https://data.queria.io/",
@@ -24,9 +26,5 @@
     // 境界タイルのファイル名。geocoder の wrangler.jsonc と同じものにする
     "BOUNDARY_TILES_FILE": "boundaries-20261027.pmtiles",
   },
-  // IP ごとの回数の上限 (src/index.ts)。費用を守るためのもので、ふつうの使い方では当たらない高さ
-  "ratelimits": [
-    { "name": "LIMITER", "namespace_id": "3101", "simple": { "limit": 300, "period": 60 } },
-  ],
   "observability": { "enabled": true, "head_sampling_rate": 1 },
 }

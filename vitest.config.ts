@@ -34,6 +34,18 @@ export default defineConfig({
       miniflare: {
         r2Buckets: ["DATA"],
         serviceBindings: { GATEWAY: () => new Response(null, { status: 404 }) },
+        // 本番は queria.io の照合の Worker。テストはすべての呼び出しを通す
+        // (断る場合は test/keys.test.ts が KEYS を差し替えて試す)
+        workers: [
+          {
+            name: "queria-api-keys",
+            modules: true,
+            script: `import { WorkerEntrypoint } from "cloudflare:workers";
+export default class extends WorkerEntrypoint {
+  check() { return { ok: true, tier: "free" }; }
+}`,
+          },
+        ],
         bindings: {
           DATA_URL: "",
           AREA_PROFILE_SOURCE: "fixture/area_profile.json",

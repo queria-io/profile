@@ -10,15 +10,17 @@
 
 ```bash
 # 市区町村 (5 桁・6 桁) と小地域 (9 桁・11 桁)
-curl https://profile.queria.io/v1/areas/08220
+curl -H "Authorization: Bearer $QUERIA_API_KEY" https://profile.queria.io/v1/areas/08220
 # 法人番号 (13 桁)
-curl https://profile.queria.io/v1/companies/1180301018771
+curl -H "Authorization: Bearer $QUERIA_API_KEY" https://profile.queria.io/v1/companies/1180301018771
 # 100 件までまとめて
-curl -X POST https://profile.queria.io/v1/areas/batch -d '{"codes":["08220","13101"]}'
+curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.io/v1/areas/batch -d '{"codes":["08220","13101"]}'
 # 地点 (緯度・経度)。まとめて引くときは 20 件まで
-curl 'https://profile.queria.io/v1/points?lat=36.0825&lng=140.1114'
-curl -X POST https://profile.queria.io/v1/points/batch -d '{"points":[{"lat":36.0825,"lng":140.1114}]}'
+curl "https://profile.queria.io/v1/points?lat=36.0825&lng=140.1114&key=$QUERIA_API_KEY"
+curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.io/v1/points/batch -d '{"points":[{"lat":36.0825,"lng":140.1114}]}'
 ```
+
+API キーは `key` のクエリか `Authorization: Bearer` で渡します。キーは [queria.io](https://queria.io/settings/developer-keys) でログインして発行します。ブラウザから呼ぶときは、呼び出し元の Origin をキーに登録します。呼び出しの回数の上限は、無料のキーが 1 分に 300 回・1 日 5 万回、Pro のキーが 1 分に 3,000 回です。キーなしでも IP アドレスごとに 1 分に 10 回・1 日 100 回まで試せます。無料のキーで結果を公開するときは、応答の `source.attribution` も表示してください。
 
 住所や企業名から ID を引くには、ジオコーダー (geocoder.queria.io) と法人名寄せ API (company-resolver.queria.io) を使います。応答の形とデータの読み方は [DESIGN.md](DESIGN.md) にあります。
 
