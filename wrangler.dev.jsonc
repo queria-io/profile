@@ -14,4 +14,8 @@
     "BOUNDARY_TILES_FILE": "boundaries-20261027.pmtiles",
     "ASSETS_URL": "https://assets.queria.io/",
   },
+  // 本番と同じ上限 (src/index.ts)
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "3101", "simple": { "limit": 300, "period": 60 } },
+  ],
 }
