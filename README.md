@@ -4,7 +4,7 @@
 
 座標を渡すと、その地点の用途地域・浸水想定区域 (洪水・内水・高潮・津波)・土砂災害警戒区域・液状化の傾向を返します。値は `queria/point_profile` の、点を含む区域・メッシュの行です。範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。
 
-このリポジトリは、Queria が運用する API（profile.queria.io）のソースです。
+このリポジトリは、Queria が運用する API（profile.queria.io）のソースです。自分の Cloudflare アカウントで同じ API を動かすこともできます（[セルフホスト](#セルフホスト)）。
 
 ## 使い方
 
@@ -23,6 +23,23 @@ curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.i
 API キーは `key` のクエリか `Authorization: Bearer` で渡します。キーは [queria.io](https://queria.io/settings/developer-keys) でログインして発行します。ブラウザから呼ぶときは、呼び出し元の Origin をキーに登録します。呼び出しの回数の上限は、無料のキーが 1 分に 300 回・1 日 5 万回、Pro のキーが 1 分に 3,000 回です。キーなしでも IP アドレスごとに 1 分に 10 回・1 日 100 回まで試せます。無料のキーで結果を公開するときは、応答の `source.attribution` も表示してください。
 
 住所や企業名から ID を引くには、ジオコーダー (geocoder.queria.io) と法人名寄せ API (company-resolver.queria.io) を使います。応答の形とデータの読み方は [DESIGN.md](DESIGN.md) にあります。
+
+## セルフホスト
+
+自分の Cloudflare アカウントの Worker として、同じ API を動かせます。Node.js と pnpm を使います。
+
+```bash
+pnpm install
+npx wrangler login
+pnpm self-host
+```
+
+`https://profile.<アカウントのサブドメイン>.workers.dev` で API が動きます。設定は [`wrangler.self-host.jsonc`](wrangler.self-host.jsonc) にあります。
+
+- データセット（`queria/area_profile`・`queria/company_profile`・`queria/point_profile`）は `https://data.queria.io/datasets/queria/` の下から、境界タイルは `https://assets.queria.io/boundaries/` から HTTP の Range で読みます。データのコピーもバケットも要りません。データセットは Queria の更新にそのまま追従します
+- 境界タイルは設定の `BOUNDARY_TILES_FILE` が指すファイルに固定されます。新しい境界を使うときは、本番の `wrangler.jsonc` と同じ値に書き換えてデプロイし直します
+- data.queria.io の上限は IP アドレスごとに 1 分 300 回のデータファイルの読みです。足りないときは、Queria の API トークン（`qk_`）を secret の `QUERIA_TOKEN` に入れます（`npx wrangler secret put QUERIA_TOKEN -c wrangler.self-host.jsonc`）。上限がトークンごとに 1 分 3,000 回になります
+- API キーの照合と回数の上限は付けていません。外に公開するときは、Cloudflare の WAF のレート制限などで上限をかけます
 
 ## 開発
 
