@@ -73,6 +73,21 @@ describe("地域", () => {
     expect(body.indicators.census_population.source).toBe("e_stat.boundary.small_area");
   });
 
+  it("町丁目の地域類型を返し、類型の無い町丁目は null にする", async () => {
+    const body = (await (await get("/areas/082200020")).json()) as Profile;
+    expect(body.indicators.area_type).toEqual({
+      value: 6,
+      as_of: "2020",
+      source: "area_profile.profile.small_area_type",
+    });
+    expect(body.indicators.area_type_name.value).toBe("高齢化した農山漁村");
+    expect(body.indicators.area_type_second_name.value).toBe("農村の多世代の持ち家");
+    expect(body.indicators.area_type_model.value).toBe("census2020-v1");
+    const none = (await (await get("/areas/131010450")).json()) as Profile;
+    expect(none.indicators.area_type.value).toBeNull();
+    expect(none.indicators.census_population.value).not.toBeNull();
+  });
+
   it("無い地域は 404、形の違うコードは 400", async () => {
     expect((await get("/areas/99999")).status).toBe(404);
     const bad = await get("/areas/abc");

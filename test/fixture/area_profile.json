@@ -5,6 +5,10 @@
     "profile.small_area": [
       "area/small_area/prefecture_code=08/data_0.parquet",
       "area/small_area/prefecture_code=13/data_0.parquet"
+    ],
+    "profile.small_area_type": [
+      "area/small_area_type/prefecture_code=08/data_0.parquet",
+      "area/small_area_type/prefecture_code=13/data_0.parquet"
     ]
   }
 }

@@ -105,6 +105,21 @@ export const SMALL: Indicator[] = [
 ];
 
 /**
+ * area_profile.profile.small_area_type の列。町丁目の地域類型 (国勢調査 2020 年の指標から作った混合ガウスモデルの類型と確率)。
+ * 入力の揃わない町丁目 (人口 50 人未満など) は値が null
+ */
+export const SMALL_TYPE: Indicator[] = each("area_profile.profile.small_area_type", "2020", [
+  "area_type",
+  "area_type_name",
+  "area_type_group",
+  "area_type_probability",
+  "area_type_second",
+  "area_type_second_name",
+  "area_type_second_probability",
+  "area_type_model",
+]);
+
+/**
  * company_profile.profile.company の列。出典と時点は行の列 (<名前>_source・<名前>_as_of など) にあり、
  * source は行の値が無いときの既定
  */

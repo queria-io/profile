@@ -7,7 +7,7 @@
 
 | パス | キー | 中身 (データセット) |
 | --- | --- | --- |
-| `GET /v1/areas/{code}` | 市区町村コード (5 桁)・全国地方公共団体コード (6 桁)・小地域コード (9 桁・11 桁) | `queria/area_profile` の `profile.city` か `profile.small_area` の 1 行 |
+| `GET /v1/areas/{code}` | 市区町村コード (5 桁)・全国地方公共団体コード (6 桁)・小地域コード (9 桁・11 桁) | `queria/area_profile` の `profile.city` か、`profile.small_area` と `profile.small_area_type` (地域類型) の 1 行 |
 | `POST /v1/areas/batch` | 上と同じコードを 100 件まで | 同じ形の配列 |
 | `GET /v1/companies/{corporate_number}` | 法人番号 (13 桁) | `queria/company_profile` の `profile.company` の 1 行 |
 | `POST /v1/companies/batch` | 法人番号を 100 件まで | 同じ形の配列 |
@@ -52,6 +52,7 @@
 - エラーの `code` は、ほかの API と同じく `invalid_request` (400、どの項目が悪いかは `message` に書く)・`not_found` (404)・`method_not_allowed` (405)・`rate_limited` (429)・`internal` (500)
 - 仕様書は `/openapi.json`、それを読むページは `/docs` (`src/openapi.ts`)。`/` は `/docs` へ転送する
 - 値が無い指標は `value: null` で返し、キーは省かない。項目の有無で分岐させないため
+- 小地域の `area_type`〜`area_type_model` は地域類型 (`profile.small_area_type`)。データセットが国勢調査 2020 年の指標から作ったモデル (`area_type_model`) で町丁目を類型に分け、1 位と 2 位の類型と確率を返す。類型の特徴 (多い指標・少ない指標) は `area_profile.profile.area_type` にある。人口 50 人未満などで類型の無い町丁目は `value: null`
 - バッチは入力の順に並べ、見つからないキーは `{"code": "...", "error": {"code": "not_found", ...}}` の要素にする。1 件の不正で全体を失敗させない。地点のバッチは、不正な座標を `invalid_request`、読み出しに失敗した点を `internal` の要素にする
 
 ## 地点の属性 (`/v1/points`)
@@ -127,6 +128,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 | テーブル | ファイルの分け方 | 行グループ | 1 ファイルの行数 |
 | --- | --- | --- | --- |
 | `area_profile.profile.small_area` | 都道府県コード (`prefecture_code=08/`) | 1,024 行 | 約 4,700 |
+| `area_profile.profile.small_area_type` | 都道府県コード (`prefecture_code=08/`) | 2,048 行 | 約 3,800 |
 | `area_profile.profile.city` | 分けない | 既定 | 約 1,900 (丸ごと読む) |
 | `company_profile.profile.company` | 法人番号の下 3 桁 (`shard=123/`) | 2,048 行 | 約 5,000 |
 

@@ -1,6 +1,15 @@
 // 地域コード・法人番号から、データセットの 1 行を引いて応答の形にする
 import { type Source, sourceOf } from "./attribution";
-import { CITY, COMPANY, columnsOf, indicators, SMALL, text, type Value } from "./indicators";
+import {
+  CITY,
+  COMPANY,
+  columnsOf,
+  indicators,
+  SMALL,
+  SMALL_TYPE,
+  text,
+  type Value,
+} from "./indicators";
 import { findRows, type ReadLog } from "./parquet";
 import { type FileRef, filesOf, type Index, partitionFiles } from "./source";
 
@@ -122,7 +131,7 @@ const smallArea = (row: Row, version: string): Area => ({
     prefecture_code: req(row.prefecture_code),
     parent_code: str(row.city_code),
   },
-  indicators: indicators(SMALL, row),
+  indicators: indicators([...SMALL, ...SMALL_TYPE], row),
   source: sourceOf("queria/area_profile", version),
 });
 
@@ -139,14 +148,17 @@ export const findAreas = async (
   const none = Promise.resolve(new Map<string, Row>());
   const cityCodes = kinds.filter(([, k]) => k === "city").map(([c]) => c);
   const lgCodes = kinds.filter(([, k]) => k === "lg_code").map(([c]) => c);
-  const smallPairs = kinds
-    .filter(([, k]) => k === "small_area")
-    .flatMap(([c]) =>
-      partitionFiles(index, "profile.small_area", "prefecture_code", c.slice(0, 2)).map(
+  const smallCodes = kinds.filter(([, k]) => k === "small_area").map(([c]) => c);
+  // 町丁目の指標と地域類型は別のテーブル。どちらも都道府県コードで分けてある
+  const pairsOf = (table: string) =>
+    smallCodes.flatMap((c) =>
+      partitionFiles(index, table, "prefecture_code", c.slice(0, 2)).map(
         (ref) => [ref, c] as [FileRef, string],
       ),
     );
-  const [byCity, byLg, bySmall] = await Promise.all([
+  const smallPairs = pairsOf("profile.small_area");
+  const typePairs = pairsOf("profile.small_area_type");
+  const [byCity, byLg, bySmall, byType] = await Promise.all([
     cityFile && cityCodes.length
       ? lookup(index, new Map([[cityFile, cityCodes]]), "city_code", cityColumns, log)
       : none,
@@ -155,6 +167,9 @@ export const findAreas = async (
       : none,
     smallPairs.length
       ? lookup(index, groupBy(smallPairs), "key_code", columnsOf(SMALL, SMALL_KEYS), log)
+      : none,
+    typePairs.length
+      ? lookup(index, groupBy(typePairs), "key_code", columnsOf(SMALL_TYPE, ["key_code"]), log)
       : none,
   ]);
   return kinds.map(([code, kind]): Found<Area> | Missing => {
@@ -169,7 +184,9 @@ export const findAreas = async (
     if (!row) return missing(code, "この地域コードの地域はありません");
     return {
       code,
-      ...(kind === "small_area" ? smallArea(row, index.version) : cityArea(row, index.version)),
+      ...(kind === "small_area"
+        ? smallArea({ ...row, ...byType.get(code) }, index.version)
+        : cityArea(row, index.version)),
     };
   });
 };

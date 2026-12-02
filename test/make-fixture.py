@@ -59,6 +59,11 @@ area = {
             "area/small_area",
             "prefecture_code",
         ),
+        "profile.small_area_type": write(
+            f"SELECT * FROM ap.profile.small_area_type WHERE {SMALL_AREA} ORDER BY key_code",
+            "area/small_area_type",
+            "prefecture_code",
+        ),
     },
 }
 company = {

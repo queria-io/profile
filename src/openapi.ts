@@ -1,6 +1,6 @@
 // 仕様書 (/openapi.json) と、それを人が読める形で出すページ (/docs)。応答の形を変えたら、ここも同じ PR で直す
 // (test/openapi.test.ts が、経路と仕様書のパスがそろっていることを確かめる)。指標の名前は src/indicators.ts から作る
-import { CITY, COMPANY, type Indicator, SMALL } from "./indicators";
+import { CITY, COMPANY, type Indicator, SMALL, SMALL_TYPE } from "./indicators";
 
 /** API のバージョン。1.0.0 より前は互換性を約束しない */
 export const API_VERSION = "0.1.0";
@@ -208,7 +208,7 @@ export const openapi = {
           parent_code: nullable("string"),
         }),
         indicators: {
-          oneOf: [indicators(CITY), indicators(SMALL)],
+          oneOf: [indicators(CITY), indicators([...SMALL, ...SMALL_TYPE])],
           description: "市区町村と小地域で指標が違う",
         },
         source: ref("Source"),
