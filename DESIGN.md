@@ -123,11 +123,11 @@
 Queria のほかの API の Worker は、この API を service binding (entrypoint は `Internal`) で呼ぶ。`Internal` は API キーを照合しない。呼んだ側が自分の入口でキーを照合して回数を数えているため。service binding は同じ Cloudflare アカウントの Worker からしか呼べない。
 
 - 読むファイルは、FDL のリポジトリの `refs/heads/main` が指すバージョンの `tables.json` から引く。読み方はジオコーダー・法人名寄せと同じく fdl-js (`@queria-io/fdl-js`) に任せ、FDL の形が変わっても fdl-js を上げれば読めるようにする。毎月の Sync で main が進めば、デプロイなしで読む先が切り替わる。問い合わせには覚えているバージョンの一覧ですぐ答え、`refs/heads/main` は応答のあとに裏で読み直す (fdl-js の `openRef`)。読み直しに失敗したら前の一覧を使い続ける
-- データセット側で、テーブルをキーで分けて書き、行グループを小さくする。Worker は 1 件の問い合わせで、フッター 1 回と行グループ 1 つだけを読む
+- データセット側で、テーブルをキーで分けて書き、行グループを小さくする。Worker は 1 件の問い合わせで、読むテーブルごとにフッター 1 回と行グループ 1 つだけを読む。小地域は指標 (`profile.small_area`) と地域類型 (`profile.small_area_type`) の 2 つのテーブルを読む
 
 | テーブル | ファイルの分け方 | 行グループ | 1 ファイルの行数 |
 | --- | --- | --- | --- |
-| `area_profile.profile.small_area` | 都道府県コード (`prefecture_code=08/`) | 1,024 行 | 約 4,700 |
+| `area_profile.profile.small_area` | 都道府県コード (`prefecture_code=08/`) | 2,048 行 | 約 4,700 |
 | `area_profile.profile.small_area_type` | 都道府県コード (`prefecture_code=08/`) | 2,048 行 | 約 3,800 |
 | `area_profile.profile.city` | 分けない | 既定 | 約 1,900 (丸ごと読む) |
 | `company_profile.profile.company` | 法人番号の下 3 桁 (`shard=123/`) | 2,048 行 | 約 5,000 |
