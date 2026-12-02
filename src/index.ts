@@ -1,5 +1,7 @@
 // プロファイル API (DESIGN.md)。地域コード・法人番号から、area_profile・company_profile の 1 行を返す。
 // 座標からは、その地点の属性を point_profile から返す。/v1/* は API キーを照合してから処理する (src/keys.ts)
+import { WorkerEntrypoint } from "cloudflare:workers";
+
 import { urlBucket } from "./boundary";
 import { checkKey, type KeyService } from "./keys";
 import { DOCS_HTML, openapi } from "./openapi";
@@ -151,40 +153,51 @@ const route = async (request: Request, env: Env, log: ReadLog): Promise<Response
   return single(found);
 };
 
-export default {
-  async fetch(request, rawEnv, ctx): Promise<Response> {
-    const env = {
-      ...rawEnv,
-      BOUNDARIES: rawEnv.ASSETS_URL ? urlBucket(rawEnv.ASSETS_URL) : rawEnv.BOUNDARIES,
-      waitUntil: (p: Promise<unknown>) => ctx.waitUntil(p),
-    };
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: HEADERS });
-    const log: ReadLog = { reads: 0, bytes: 0 };
-    const started = Date.now();
-    try {
-      // API キーと Origin を照合し、回数の上限を数える。データを読む前に断る。
-      // 照合の Worker が落ちたときも、ほかの失敗と同じ JSON の 500 で返す
-      const checked = new URL(request.url).pathname.startsWith("/v1/")
-        ? await checkKey(env.KEYS, "profile", request)
-        : null;
-      const response =
-        checked && !checked.ok
-          ? json({ error: { code: checked.code, message: checked.message } }, checked.status, {
-              "cache-control": "no-store",
-            })
-          : await route(request, env, log);
-      console.log(
-        JSON.stringify({
-          path: new URL(request.url).pathname,
-          status: response.status,
-          ms: Date.now() - started,
-          ...log,
-        }),
-      );
-      return response;
-    } catch (e) {
-      console.error(e);
-      return error(500, "internal", "サーバーで問題が起きました");
-    }
-  },
-} satisfies ExportedHandler<Env>;
+const handle = async (request: Request, rawEnv: Env, ctx: ExecutionContext): Promise<Response> => {
+  const env = {
+    ...rawEnv,
+    BOUNDARIES: rawEnv.ASSETS_URL ? urlBucket(rawEnv.ASSETS_URL) : rawEnv.BOUNDARIES,
+    waitUntil: (p: Promise<unknown>) => ctx.waitUntil(p),
+  };
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: HEADERS });
+  const log: ReadLog = { reads: 0, bytes: 0 };
+  const started = Date.now();
+  try {
+    // API キーと Origin を照合し、回数の上限を数える。データを読む前に断る。
+    // 照合の Worker が落ちたときも、ほかの失敗と同じ JSON の 500 で返す
+    const checked = new URL(request.url).pathname.startsWith("/v1/")
+      ? await checkKey(env.KEYS, "profile", request)
+      : null;
+    const response =
+      checked && !checked.ok
+        ? json({ error: { code: checked.code, message: checked.message } }, checked.status, {
+            "cache-control": "no-store",
+          })
+        : await route(request, env, log);
+    console.log(
+      JSON.stringify({
+        path: new URL(request.url).pathname,
+        status: response.status,
+        ms: Date.now() - started,
+        ...log,
+      }),
+    );
+    return response;
+  } catch (e) {
+    console.error(e);
+    return error(500, "internal", "サーバーで問題が起きました");
+  }
+};
+
+export default { fetch: handle } satisfies ExportedHandler<Env>;
+
+/**
+ * Queria の Worker (補助金の検索の法人の所在地など) が service binding (entrypoint: "Internal") で呼ぶ口。
+ * 呼んだ側が自分の入口でキーを照合して数えているので、ここではキーを照合しない。
+ * service binding は同じ Cloudflare のアカウントの Worker からしか呼べない
+ */
+export class Internal extends WorkerEntrypoint<Env> {
+  override fetch(request: Request) {
+    return handle(request, { ...this.env, KEYS: undefined }, this.ctx);
+  }
+}
