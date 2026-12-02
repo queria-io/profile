@@ -23,6 +23,7 @@
     "AREA_PROFILE_SOURCE": "datasets/queria/area_profile/",
     "COMPANY_PROFILE_SOURCE": "datasets/queria/company_profile/",
     "POINT_PROFILE_SOURCE": "datasets/queria/point_profile/",
+    "ELEVATION_SOURCE": "datasets/queria/elevation/",
     // 境界タイルのファイル名。geocoder の wrangler.jsonc と同じものにする
     "BOUNDARY_TILES_FILE": "boundaries-20261027.pmtiles",
   },

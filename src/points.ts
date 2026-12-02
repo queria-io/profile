@@ -1,7 +1,8 @@
-// 座標から、その地点の属性 (用途地域・浸水・土砂災害・液状化) を引いて応答の形にする (DESIGN.md)。
+// 座標から、その地点の属性 (用途地域・浸水・土砂災害・液状化・標高) を引いて応答の形にする (DESIGN.md)。
 // 値は point_profile の、点を含む区域・メッシュの行をそのまま返し、ここでは計算しない。重なる浸水の区域から最も深いものを選ぶだけ
 import { sourceOf } from "./attribution";
 import { type Areas, resolveAreas } from "./boundary";
+import { elevationAt } from "./elevation";
 import { contains, type Geometry } from "./geometry";
 import { mesh3Code, mesh4Code } from "./mesh";
 import { findRows, type ReadLog, readAll } from "./parquet";
@@ -18,6 +19,8 @@ import {
 export type PointEnv = DataEnv & {
   /** point_profile の置き場 (DATA_URL か DATA の下の FDL のリポジトリ「…/」) か目録 (「….json」)。src/source.ts */
   POINT_PROFILE_SOURCE: string;
+  /** elevation (国土地理院の標高タイル) の置き場。POINT_PROFILE_SOURCE と同じ形 */
+  ELEVATION_SOURCE: string;
   /** 境界タイルの置き場 (R2 の queria-assets)。geocoder の逆引きと同じファイル */
   BOUNDARIES: R2Bucket;
   /** boundaries/ に置いた境界タイルのファイル名 */
@@ -40,6 +43,7 @@ const SOURCES = {
   tsunami: "nlftp.hazard.tsunami_inundation",
   landslide: "nlftp.hazard.landslide_hazard_area",
   liquefaction: "reinfolib.disaster.mart_liquefaction_tendency",
+  elevation: "elevation.main.tiles",
 } as const;
 
 const HAZARDS = ["flood", "pluvial_flood", "storm_surge", "tsunami"] as const;
@@ -174,9 +178,12 @@ export type PointProfile = Awaited<ReturnType<typeof findPoint>>;
 
 /** 1 地点の属性 */
 export const findPoint = async (env: PointEnv, lng: number, lat: number, log: ReadLog) => {
-  const [index, areas] = await Promise.all([
+  const [index, areas, elevation] = await Promise.all([
     loadIndex(storeAt(env), env.POINT_PROFILE_SOURCE, env.waitUntil),
     resolveAreas(env.BOUNDARIES, `boundaries/${env.BOUNDARY_TILES_FILE}`, lng, lat, log),
+    loadIndex(storeAt(env), env.ELEVATION_SOURCE, env.waitUntil).then((i) =>
+      elevationAt(i, lng, lat, log),
+    ),
   ]);
   const [coverage, districts, zones, landslides, liquefaction] = await Promise.all([
     coverageOf(index, log),
@@ -268,6 +275,12 @@ export const findPoint = async (env: PointEnv, lng: number, lat: number, log: Re
       // 元のテーブルに時点の列が無く、説明にも作成の時点が書かれていない (DESIGN.md)
       as_of: null,
       source: SOURCES.liquefaction,
+    },
+    elevation: {
+      ...elevation,
+      // 国土地理院の DEM10B は測量の時点が地域ごとに違い、タイルに時点が無い
+      as_of: null,
+      source: SOURCES.elevation,
     },
     source: sourceOf("queria/point_profile", index.version),
   };
