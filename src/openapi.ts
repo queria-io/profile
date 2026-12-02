@@ -248,6 +248,18 @@ export const openapi = {
         }),
         landslide: item({ type: "array", items: { type: "object" } }),
         liquefaction: item({ oneOf: [{ type: "null" }, { type: "object" }] }),
+        elevation: item({
+          oneOf: [
+            { type: "null" },
+            object({
+              elevation_m: {
+                type: "number",
+                description:
+                  "点を含む約 10m の画素の標高 (m)。国土地理院の標高タイル (DEM10B) の値を補間せずに返す",
+              },
+            }),
+          ],
+        }),
         source: ref("Source"),
       }),
     },

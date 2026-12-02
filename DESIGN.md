@@ -1,6 +1,6 @@
 # プロファイル API
 
-地域コードか法人番号を渡すと、その地域・法人のよく使う指標を 1 回で返す API の設計。座標を渡すと、その地点の土地の属性 (用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向) を返す。
+地域コードか法人番号を渡すと、その地域・法人のよく使う指標を 1 回で返す API の設計。座標を渡すと、その地点の土地の属性 (用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向・標高) を返す。
 ジオコーダー (geocoder.queria.io) と法人名寄せ (company-resolver.queria.io) と同じく、独立した Worker として profile.queria.io で出す。
 
 ## 何を返すか
@@ -83,6 +83,7 @@
     "value": { "mesh_code": "5339461644", "landform": "埋立地", "liquefaction_level": 5, "liquefaction_note": "液状化しやすい" },
     "covered": true, "as_of": null, "source": "reinfolib.disaster.mart_liquefaction_tendency"
   },
+  "elevation": { "value": { "elevation_m": -1.61 }, "covered": true, "as_of": null, "source": "elevation.main.tiles" },
   "source": { "dataset": "queria/point_profile", "version": "…", "attribution": ["出典：「国土数値情報（…）」（国土交通省）、…を Queria が加工して作成"] }
 }
 ```
@@ -97,7 +98,11 @@
   - 液状化は null。元のテーブル (`reinfolib.disaster.mart_liquefaction_tendency`) に時点の列が無く、説明にも作成・公開の時点が書かれていないため。元のデータセットに時点が入ったら `coverage` と同じく列で持つ
   - 洪水の区域の外は null。洪水は地域で収録を数えられず (`covered` が null)、区域の外と判定できないため
 - 範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えない (元のテーブルの説明と同じ)。仕様書の全体の説明と `/v1/points`・`/v1/points/batch` の説明に書く。応答には注記の項目を置かない。毎回同じ文を返すだけで、表示する側が載せるのは出典 (`source.attribution`) と同じく仕様書の案内に従うため
-- 標高は元のデータセットが無いので、取り込んでから足す
+- 標高は `queria/elevation` (国土地理院の標高タイル DEM10B を PMTiles にしたもの、ズーム 14 の約 10m の画素) の、点を含む画素の値をそのまま返す。周りの画素から補間しない。浸水の説明に使う値で、補間すると元のデータに無い値になるため
+  - アーカイブは 2GB ずつのファイルに分かれている。一覧 (`main.tiles`) のタイル ID の範囲で読むファイルを決め、PMTiles のタイルを Range で読んで PNG を戻す (`src/elevation.ts`・`src/png.ts`)
+  - `covered` は点のタイルを収録しているか。国土地理院は海だけのタイルを配っていないので、沖の点は false。収録したタイルの中のデータの無い画素 (海・湖) は value が null で covered が true
+  - `as_of` は null。DEM10B は測量の時点が地域ごとに違い、タイルに時点が無いため
+  - 応答の `source` は point_profile のものだけを置き、出典 (`attribution`) に国土地理院を足す
 
 ### 索引 (`queria/point_profile`)
 

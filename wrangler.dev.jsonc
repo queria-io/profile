@@ -11,6 +11,7 @@
     "AREA_PROFILE_SOURCE": "datasets/queria/area_profile/",
     "COMPANY_PROFILE_SOURCE": "datasets/queria/company_profile/",
     "POINT_PROFILE_SOURCE": "datasets/queria/point_profile/",
+    "ELEVATION_SOURCE": "datasets/queria/elevation/",
     "BOUNDARY_TILES_FILE": "boundaries-20261027.pmtiles",
     "ASSETS_URL": "https://assets.queria.io/",
   },

@@ -9,7 +9,7 @@ const BASE = "https://profile.test/v1/points";
 beforeAll(async () => {
   await Promise.all(
     Object.entries(files).map(([path, body]) =>
-      path.endsWith(".pmtiles")
+      path === "boundaries.pmtiles"
         ? env.BOUNDARIES.put(`boundaries/${env.BOUNDARY_TILES_FILE}`, body)
         : env.DATA.put(`fixture/${path}`, body),
     ),
@@ -24,6 +24,7 @@ type Point = {
   inundation: Record<"flood" | "pluvial_flood" | "storm_surge" | "tsunami", Item>;
   landslide: Item & { value: { zone_type: string }[] };
   liquefaction: Item & { value: { liquefaction_note: string } | null };
+  elevation: Item & { value: { elevation_m: number } | null };
   source: { dataset: string; version: string; attribution: string[] };
 };
 
@@ -34,6 +35,19 @@ const get = async (lng: number, lat: number) => {
 };
 
 describe("地点", () => {
+  it("標高: 点を含む画素の値を補間せずに返す", async () => {
+    // 国土地理院の標高タイル (dem_png/14) を直接読んだ値と同じ
+    expect((await get(140.1114, 36.0825)).elevation).toEqual({
+      value: { elevation_m: 24.92 },
+      covered: true,
+      as_of: null,
+      source: "elevation.main.tiles",
+    });
+    expect((await get(139.831455, 35.679165)).elevation.value).toEqual({ elevation_m: -1.61 });
+    // 海だけのタイルは国土地理院が配っていない
+    expect((await get(139.85, 35.6)).elevation).toMatchObject({ value: null, covered: false });
+  });
+
   it("つくば駅: 用途地域・液状化を返し、区域の外は value を null にする", async () => {
     const body = await get(140.1114, 36.0825);
     expect(body.point).toEqual({ lat: 36.0825, lng: 140.1114 });
