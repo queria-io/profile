@@ -38,13 +38,18 @@ describe("地域", () => {
     });
     expect(body.source).toMatchObject({ dataset: "queria/area_profile", version: "fixture" });
     expect(body.source.attribution[0]).toContain("国勢調査");
-    expect(body.indicators.population).toMatchObject({
+    expect(body.indicators.census_population).toMatchObject({
       as_of: "2025",
       source: "e_stat.census.census_municipality_2025",
     });
-    expect(typeof body.indicators.population.value).toBe("number");
+    expect(typeof body.indicators.census_population.value).toBe("number");
     // 時点を行の列から取る指標
     expect(body.indicators.fiscal_capacity_index.as_of).toMatch(/^\d{4}$/);
+    // 住民基本台帳は調査期日を時点にする
+    expect(body.indicators.registry_population).toMatchObject({
+      source: "e_stat.resident_registry.population",
+    });
+    expect(body.indicators.registry_population.as_of).toMatch(/^\d{4}-01-01$/);
   });
 
   it("全国地方公共団体コード (6 桁) でも引ける", async () => {
@@ -65,7 +70,7 @@ describe("地域", () => {
       name: "つくば市羽成",
       parent_code: "08220",
     });
-    expect(body.indicators.population.source).toBe("e_stat.boundary.small_area");
+    expect(body.indicators.census_population.source).toBe("e_stat.boundary.small_area");
   });
 
   it("無い地域は 404、形の違うコードは 400", async () => {
