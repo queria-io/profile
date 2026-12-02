@@ -28,18 +28,22 @@ const FACILITIES = [
 export const CITY: Indicator[] = [
   ...each(CENSUS_2025, "2025", [
     "area_km2",
-    "population",
-    "households",
-    "population_density",
-    "population_change_rate_5y",
+    "census_population",
+    "census_households",
+    "census_population_density",
+    "census_population_change_rate_5y",
   ]),
-  ...each(CENSUS_2025, "2020", ["population_2020"]),
+  ...each(CENSUS_2025, "2020", ["census_population_2020"]),
   ...each(CENSUS_2025_AGE, "2025", [
-    "population_under_15",
-    "population_15_64",
-    "population_65_over",
-    "population_75_over",
-    "aged_65_over_rate",
+    "census_population_under_15",
+    "census_population_15_64",
+    "census_population_65_over",
+    "census_population_75_over",
+    "census_aged_65_over_rate",
+  ]),
+  ...each("e_stat.resident_registry.population", { column: "registry_date" }, [
+    "registry_population",
+    "registry_households",
   ]),
   ...each("e_stat.census.census_municipality_daytime_population", "2020", [
     "daytime_population",
@@ -71,13 +75,18 @@ export const CITY: Indicator[] = [
 
 /** area_profile.profile.small_area の列 */
 export const SMALL: Indicator[] = [
-  ...each(SMALL_AREA, "2020", ["area_km2", "population", "households", "population_density"]),
+  ...each(SMALL_AREA, "2020", [
+    "area_km2",
+    "census_population",
+    "census_households",
+    "census_population_density",
+  ]),
   ...each(CENSUS_2020_SMALL, "2020", [
-    "population_under_15",
-    "population_15_64",
-    "population_65_over",
-    "population_75_over",
-    "aged_65_over_rate",
+    "census_population_under_15",
+    "census_population_15_64",
+    "census_population_65_over",
+    "census_population_75_over",
+    "census_aged_65_over_rate",
   ]),
   ...each(PLACES, null, FACILITIES),
   ...each("nlftp.railway.station_passenger", null, [

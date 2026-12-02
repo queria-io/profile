@@ -34,7 +34,7 @@
     "parent_code": null
   },
   "indicators": {
-    "population": { "value": 268832, "as_of": "2025", "source": "e_stat.census.census_municipality_2025" },
+    "census_population": { "value": 268832, "as_of": "2025", "source": "e_stat.census.census_municipality_2025" },
     "fiscal_capacity_index": { "value": 1.1, "as_of": "2024", "source": "e_stat.local_finance.fiscal_capacity" }
   },
   "source": {
