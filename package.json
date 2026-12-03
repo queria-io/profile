@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "deploy": "wrangler deploy",
-    "dev": "wrangler dev -c wrangler.dev.jsonc",
+    "dev": "wrangler dev -c wrangler.self-host.jsonc",
+    "self-host": "wrangler deploy -c wrangler.self-host.jsonc",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "check": "oxlint && oxfmt --check .",

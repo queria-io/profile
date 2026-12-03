@@ -21,7 +21,7 @@ curl http://localhost:8787/v1/areas/08220
 curl "http://localhost:8787/v1/points?lat=35.6812&lng=139.7671"
 ```
 
-手元の設定は `wrangler.dev.jsonc` です。データセットは `https://data.queria.io/datasets/queria/` の下から、境界タイルは `https://assets.queria.io/boundaries/` から、HTTP の Range で読みます。data.queria.io の上限は IP アドレスごとに 1 分 300 回のファイルの読みです。
+手元の設定は、セルフホストと同じ `wrangler.self-host.jsonc` です。データセットは `https://data.queria.io/datasets/queria/` の下から、境界タイルは `https://assets.queria.io/boundaries/` から、HTTP の Range で読みます。data.queria.io の上限は IP アドレスごとに 1 分 300 回のファイルの読みです。
 
 ## データセット（直下）
 

@@ -141,7 +141,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 ## Worker
 
 - Cloudflare Workers の 1 本 (queria-profile) で、profile.queria.io で受ける。DuckDB もデータベースも使わない
-- `/v1/*` は API キーを照合してから処理する (`src/keys.ts`)。キーは `key` のクエリか `Authorization: Bearer` で受け、照合と回数の上限は queria.io の照合の Worker (`queria-api-keys`) を service binding (`KEYS`) で呼んで決める。無料のキーは 1 分 300 回・1 日 5 万回、Pro のキーは 1 分 3,000 回、キーなしの試用は IP ごとに 1 分 10 回・1 日 100 回。無効なキーは 401、止めたキーと登録していない Origin は 403、上限を超えると 429 で、どれもデータを読む前に返す
+- `/v1/*` は API キーを照合してから処理する (`src/keys.ts`)。キーは `key` のクエリか `Authorization: Bearer` で受け、照合と回数の上限は queria.io の照合の Worker (`queria-api-keys`) を service binding (`KEYS`) で呼んで決める。無料のキーは 1 分 300 回・1 日 5 万回、Pro のキーは 1 分 3,000 回、キーなしの試用は IP ごとに 1 分 10 回・1 日 100 回。無効なキーは 401、止めたキーと登録していない Origin は 403、上限を超えると 429 で、どれもデータを読む前に返す。`KEYS` が無いとき (セルフホスト・`pnpm dev`) は照合しない
 - バッチの上限は地域・法人が 100 件、地点が 20 件。地点は 1 点で読む回数と量が多いので少なくする。テストのデータ (つくば・江東・鎌倉・福生の 4 点) で 1 点ごとの R2 の読み出しを測った結果 (境界タイルを含む、ログの `reads`・`bytes`):
 
   | | 読む回数 | 読む量 |
