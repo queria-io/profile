@@ -1,17 +1,21 @@
-// 手元の開発用の設定 (pnpm dev)。本番は wrangler.jsonc
+// セルフホストと手元の開発の設定。pnpm self-host で自分の Cloudflare アカウントにデプロイし、pnpm dev で手元で動かす。
+// 本番 (profile.queria.io) は wrangler.jsonc
 // データセットは data.queria.io を、境界タイルは assets.queria.io を、どちらも公開の URL から HTTP の Range で読む。
-// data.queria.io の上限は IP ごとに 1 分 300 回のファイルの読み
+// data.queria.io の上限は IP ごとに 1 分 300 回のファイルの読み。secret の QUERIA_TOKEN に Queria の API トークンを
+// 入れると、トークンごとに 1 分 3,000 回になる。API キーの照合 (KEYS) は置かない
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "queria-profile-dev",
+  "name": "profile",
   "main": "src/index.ts",
   "compatibility_date": "2025-12-01",
+  "workers_dev": true,
   "vars": {
     "DATA_URL": "https://data.queria.io/",
     "AREA_PROFILE_SOURCE": "datasets/queria/area_profile/",
     "COMPANY_PROFILE_SOURCE": "datasets/queria/company_profile/",
     "POINT_PROFILE_SOURCE": "datasets/queria/point_profile/",
     "ELEVATION_SOURCE": "datasets/queria/elevation/",
+    // 境界タイルのファイル。新しい境界を使うときは本番の wrangler.jsonc と同じ値に書き換えてデプロイし直す
     "BOUNDARY_TILES_FILE": "boundaries-20261027.pmtiles",
     "ASSETS_URL": "https://assets.queria.io/",
   },
