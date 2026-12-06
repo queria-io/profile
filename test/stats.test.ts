@@ -5,7 +5,7 @@ import worker from "../src/index";
 
 const BASE = "https://profile.test/v1/stats";
 
-type Echo = { method: string; url: string; body: string };
+type Echo = { method: string; url: string; type: string | null; body: string };
 
 describe("範囲の統計", () => {
   it("GET の問い合わせをそのまま routes の Worker に渡す", async () => {
@@ -19,11 +19,16 @@ describe("範囲の統計", () => {
     expect(new URL(echo.url).search).toBe("?lng=139.39&lat=35.67&radius_m=1000");
   });
 
-  it("POST の本文を渡す", async () => {
+  it("POST の本文を Content-Type によらず JSON として渡す", async () => {
     const body = JSON.stringify({ center: { lng: 139.39, lat: 35.67 }, radius_m: 500 });
-    const response = await exports.default.fetch(BASE, { method: "POST", body });
+    const response = await exports.default.fetch(BASE, {
+      method: "POST",
+      body,
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+    });
     const echo = (await response.json()) as Echo;
     expect(echo.method).toBe("POST");
+    expect(echo.type).toBe("application/json");
     expect(echo.body).toBe(body);
   });
 

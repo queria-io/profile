@@ -44,6 +44,10 @@ const json = (schema: object, description: string) => ({
   description,
   content: { "application/json": { schema } },
 });
+const geojson = (schema: object, description: string) => ({
+  description,
+  content: { "application/geo+json": { schema } },
+});
 const error = (description: string) => json(ref("Error"), description);
 const object = (properties: Record<string, object>, required = Object.keys(properties)) => ({
   type: "object",
@@ -61,6 +65,11 @@ const ERRORS = {
     "回数の上限を超えた (code: rate_limited)。無料のキーは 1 分に 300 回・1 日 5 万回、Pro のキーは 1 分に 3,000 回、キーなしは IP アドレスごとに 1 分に 10 回・1 日 100 回",
   ),
   500: error("サーバーの問題 (code: internal)"),
+};
+
+const STATS_ERRORS = {
+  ...ERRORS,
+  502: error("250m メッシュの表を読めない (code: internal)"),
 };
 
 const indicators = (list: Indicator[]) =>
@@ -92,6 +101,13 @@ const pathParam = (name: string, description: string) => ({
   schema: { type: "string" },
 });
 
+const range = (name: string, description: string, minimum: number, maximum: number) => ({
+  name,
+  in: "query",
+  required: true,
+  description,
+  schema: { type: "number", minimum, maximum },
+});
 const coordinate = (name: string, description: string, max: number) => ({
   name,
   in: "query",
@@ -182,8 +198,8 @@ export const openapi = {
         summary: "円の中の人口・世帯・施設",
         description: STATS_NOTE,
         parameters: [
-          coordinate("lng", "円の中心の経度", 180),
-          coordinate("lat", "円の中心の緯度", 90),
+          range("lng", "円の中心の経度 (122〜154)", 122, 154),
+          range("lat", "円の中心の緯度 (20〜46)", 20, 46),
           {
             name: "radius_m",
             in: "query",
@@ -199,11 +215,14 @@ export const openapi = {
             schema: { type: "string", example: "census,facilities" },
           },
         ],
-        responses: { 200: json(STATS_FEATURE, "円と、その中の値 (GeoJSON の Feature)"), ...ERRORS },
+        responses: {
+          200: geojson(STATS_FEATURE, "円と、その中の値 (GeoJSON の Feature)"),
+          ...STATS_ERRORS,
+        },
       },
       post: {
         summary: "多角形・円の中の人口・世帯・施設",
-        description: `${STATS_NOTE}本文の area に GeoJSON の Polygon か MultiPolygon (Feature に包んでもよい) を渡すか、center ({lng, lat}) と radius_m で円を渡す。多角形は外接矩形が 250m メッシュ 20,000 個 (約 1,250km²) まで、頂点は 20,000 個まで。`,
+        description: `${STATS_NOTE}本文の area に GeoJSON の Polygon か MultiPolygon (Feature に包んでもよい) を渡すか、center ({lng, lat}) と radius_m で円を渡す。座標は経度 122〜154・緯度 20〜46 の範囲で渡す。多角形は外接矩形が 250m メッシュ 20,000 個 (約 1,250km²) まで、頂点は 20,000 個まで。`,
         requestBody: {
           required: true,
           content: {

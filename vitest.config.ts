@@ -44,7 +44,12 @@ export default defineConfig({
           // 範囲の統計を計算する routes の Worker。テストは受けた問い合わせをそのまま返す
           ROUTES: async (request: Request) =>
             Response.json(
-              { method: request.method, url: request.url, body: await request.text() },
+              {
+                method: request.method,
+                url: request.url,
+                type: request.headers.get("content-type"),
+                body: await request.text(),
+              },
               { headers: { "content-type": "application/geo+json" } },
             ),
         },

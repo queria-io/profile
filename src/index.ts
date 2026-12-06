@@ -128,7 +128,8 @@ const stats = async (request: Request, env: Env): Promise<Response> => {
   const { search } = new URL(request.url);
   const response = await env.ROUTES.fetch(`https://routes.internal/v1/stats${search}`, {
     method: request.method,
-    headers: { "content-type": request.headers.get("content-type") ?? "application/json" },
+    // ほかの POST と同じく Content-Type を問わず本文を JSON として受ける。渡す先は JSON の Content-Type でないと本文を読まない
+    headers: { "content-type": "application/json" },
     body: request.method === "POST" ? await request.arrayBuffer() : undefined,
   });
   const headers = new Headers(response.headers);
