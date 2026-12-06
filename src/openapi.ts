@@ -38,7 +38,11 @@ const ERRORS = {
 };
 
 const indicators = (list: Indicator[]) =>
-  object(Object.fromEntries(list.map((i) => [i.name, ref("Value")])));
+  object(
+    Object.fromEntries(
+      list.map((i) => [i.name, ref(i.percentile ? "ValueWithPercentile" : "Value")]),
+    ),
+  );
 
 const batch = (item: string, key: object, max: number, description: string, note?: string) => ({
   post: {
@@ -197,6 +201,20 @@ export const openapi = {
         value: {},
         as_of: nullable("string", "時点"),
         source: { type: "string", description: "元のテーブル (<dataset>.<schema>.<table>)" },
+      }),
+      ValueWithPercentile: object({
+        value: {},
+        as_of: nullable("string", "時点"),
+        source: { type: "string", description: "元のテーブル (<dataset>.<schema>.<table>)" },
+        percentile: {
+          ...object({
+            national: nullable("number", "全国の小地域の中"),
+            prefecture: nullable("number", "同じ都道府県の小地域の中"),
+            city: nullable("number", "同じ市区町村 (政令指定都市は区) の小地域の中"),
+          }),
+          description:
+            "パーセンタイル (0〜100、小数 1 桁)。この小地域以外の値のある小地域のうち、値がこの小地域より小さいものの割合。同じ値は同じパーセンタイル。値が null のときと、比較する小地域が無いときは null。最寄り駅までの距離は、10 km 以内に駅の無い小地域 (値が null) もどの駅よりも遠い小地域として比較の対象に含める",
+        },
       }),
       Area: object({
         area: object({

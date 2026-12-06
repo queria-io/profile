@@ -2,9 +2,24 @@
 
 /** 時点。列の名前 ({ column }) ならその行の値、文字列ならその値、null は時点を決められない値 */
 type AsOf = string | { column: string } | null;
-export type Indicator = { name: string; source: string; as_of: AsOf };
+/** percentile: データセットに <name>_pct_national・_pct_prefecture・_pct_city の列がある指標 */
+export type Indicator = { name: string; source: string; as_of: AsOf; percentile?: true };
 
-export type Value = { value: unknown; as_of: string | null; source: string };
+/** 全国・都道府県・市区町村の中のパーセンタイル (値がこの地域より小さい地域の割合、0〜100) */
+export type Percentile = {
+  national: number | null;
+  prefecture: number | null;
+  city: number | null;
+};
+
+export type Value = {
+  value: unknown;
+  as_of: string | null;
+  source: string;
+  percentile?: Percentile;
+};
+
+export const PERCENTILE_SCOPES = ["national", "prefecture", "city"] as const;
 
 const CENSUS_2025 = "e_stat.census.census_municipality_2025";
 const CENSUS_2025_AGE = "e_stat.census.census_municipality_age_2025";
@@ -73,36 +88,51 @@ export const CITY: Indicator[] = [
   ...each(PLACES, null, FACILITIES),
 ];
 
+/** names の指標に、パーセンタイルの列があることを付ける */
+const withPercentile = (defs: Indicator[], names: string[]): Indicator[] =>
+  defs.map((d) => (names.includes(d.name) ? { ...d, percentile: true } : d));
+
 /** area_profile.profile.small_area の列 */
-export const SMALL: Indicator[] = [
-  ...each(SMALL_AREA, "2020", [
-    "area_km2",
+export const SMALL: Indicator[] = withPercentile(
+  [
+    ...each(SMALL_AREA, "2020", [
+      "area_km2",
+      "census_population",
+      "census_households",
+      "census_population_density",
+    ]),
+    ...each(CENSUS_2020_SMALL, "2020", [
+      "census_population_under_15",
+      "census_population_15_64",
+      "census_population_65_over",
+      "census_population_75_over",
+      "census_aged_65_over_rate",
+    ]),
+    ...each(PLACES, null, FACILITIES),
+    ...each("nlftp.railway.station_passenger", null, [
+      "nearest_station_name",
+      "nearest_station_distance_m",
+    ]),
+    ...each("nlftp.railway.station_passenger", { column: "station_passenger_year" }, [
+      "nearest_station_passenger_count",
+    ]),
+    ...each("area_stats.land_price.small_area", { column: "residential_price_year" }, [
+      "residential_price_median",
+    ]),
+    ...each("area_stats.land_price.small_area", { column: "commercial_price_year" }, [
+      "commercial_price_median",
+    ]),
+  ],
+  [
     "census_population",
-    "census_households",
     "census_population_density",
-  ]),
-  ...each(CENSUS_2020_SMALL, "2020", [
-    "census_population_under_15",
-    "census_population_15_64",
-    "census_population_65_over",
-    "census_population_75_over",
     "census_aged_65_over_rate",
-  ]),
-  ...each(PLACES, null, FACILITIES),
-  ...each("nlftp.railway.station_passenger", null, [
-    "nearest_station_name",
+    "facility_count",
     "nearest_station_distance_m",
-  ]),
-  ...each("nlftp.railway.station_passenger", { column: "station_passenger_year" }, [
-    "nearest_station_passenger_count",
-  ]),
-  ...each("area_stats.land_price.small_area", { column: "residential_price_year" }, [
     "residential_price_median",
-  ]),
-  ...each("area_stats.land_price.small_area", { column: "commercial_price_year" }, [
     "commercial_price_median",
-  ]),
-];
+  ],
+);
 
 /**
  * company_profile.profile.company の列。出典と時点は行の列 (<名前>_source・<名前>_as_of など) にあり、
@@ -153,6 +183,17 @@ export const plain = (v: unknown): unknown =>
       ? v.toISOString().slice(0, 10)
       : v;
 
+const percentileColumns = (name: string) =>
+  PERCENTILE_SCOPES.map((scope) => `${name}_pct_${scope}`);
+
+const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+
+const percentileOf = (name: string, row: Record<string, unknown>): Percentile => ({
+  national: num(row[`${name}_pct_national`]),
+  prefecture: num(row[`${name}_pct_prefecture`]),
+  city: num(row[`${name}_pct_city`]),
+});
+
 const asOfOf = (as_of: AsOf, row: Record<string, unknown>): string | null =>
   as_of === null ? null : typeof as_of === "string" ? as_of : text(row[as_of.column]);
 
@@ -168,6 +209,7 @@ export const indicators = (
         value: plain(row[d.name] ?? null),
         as_of: asOfOf(d.as_of, row),
         source: (d.source_column ? text(row[d.source_column]) : null) ?? d.source,
+        ...(d.percentile && { percentile: percentileOf(d.name, row) }),
       },
     ]),
   );
@@ -183,6 +225,7 @@ export const columnsOf = (
       d.name,
       ...(d.as_of && typeof d.as_of === "object" ? [d.as_of.column] : []),
       ...(d.source_column ? [d.source_column] : []),
+      ...(d.percentile ? percentileColumns(d.name) : []),
     ]),
   ]),
 ];

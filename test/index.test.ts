@@ -16,7 +16,12 @@ const get = (path: string) => exports.default.fetch(`${BASE}${path}`);
 const post = (path: string, body: unknown) =>
   exports.default.fetch(`${BASE}${path}`, { method: "POST", body: JSON.stringify(body) });
 
-type Value = { value: unknown; as_of: string | null; source: string };
+type Value = {
+  value: unknown;
+  as_of: string | null;
+  source: string;
+  percentile?: Record<string, number | null>;
+};
 type Profile = {
   area?: Record<string, unknown>;
   company?: Record<string, unknown>;
@@ -71,6 +76,23 @@ describe("地域", () => {
       parent_code: "08220",
     });
     expect(body.indicators.census_population.source).toBe("e_stat.boundary.small_area");
+  });
+
+  it("町丁目の主な指標に全国・都道府県・市区町村の中のパーセンタイルを付ける", async () => {
+    const body = (await (await get("/areas/082200020")).json()) as Profile;
+    const { percentile } = body.indicators.census_population_density;
+    expect(Object.keys(percentile ?? {})).toEqual(["national", "prefecture", "city"]);
+    for (const v of Object.values(percentile ?? {})) {
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(100);
+    }
+    // パーセンタイルの列の無い指標には付けない
+    expect(body.indicators.food_count.percentile).toBeUndefined();
+  });
+
+  it("市区町村の指標にはパーセンタイルを付けない", async () => {
+    const body = (await (await get("/areas/08220")).json()) as Profile;
+    expect(body.indicators.census_population.percentile).toBeUndefined();
   });
 
   it("無い地域は 404、形の違うコードは 400", async () => {
