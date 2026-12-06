@@ -9,6 +9,32 @@ export const API_VERSION = "0.1.0";
 const POINT_NOTE =
   "区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。";
 
+const STATS_NOTE =
+  "人口と世帯は令和2年国勢調査の 250m メッシュを範囲が重なる面積の割合で按分して合計する (メッシュの中では人が一様に住んでいると仮定する)。施設は範囲に入る店舗・施設の件数。円は球面上で中心から 64 方位に半径だけ進んだ点を結んだ多角形。到達圏 (routes.queria.io/v1/isochrone) の stats と同じ計算。";
+const STATS_PARAM =
+  "カンマ区切り。既定は census。census: 人口・男女・年齢区分・世帯の人員と種類。facilities: 施設の件数。meshes: 重なる 250m メッシュごとの割合と値";
+/** 範囲の統計の応答。中身は properties.stats の census・facilities・meshes */
+const STATS_FEATURE = {
+  type: "object",
+  properties: {
+    type: { const: "Feature" },
+    geometry: { type: "object", description: "数えた範囲 (MultiPolygon)" },
+    properties: {
+      type: "object",
+      properties: {
+        center: { type: "object", description: "円のときだけ。中心" },
+        radius_m: { type: "number", description: "円のときだけ。半径 (m)" },
+        stats: {
+          type: "object",
+          description:
+            "census は人口・世帯の合計と meshes (値のあるメッシュの数)、facilities は施設の件数、meshes はメッシュごとの割合と値",
+        },
+      },
+    },
+    source: { type: "object", description: "読んだデータセット・バージョン・出典の表示" },
+  },
+};
+
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const nullable = (type: string, description?: string) => ({
   type: [type, "null"],
@@ -100,7 +126,7 @@ export const openapi = {
     title: "Queria Profile API",
     version: API_VERSION,
     description:
-      "地域コードか法人番号を渡すと、その地域・法人のよく使う指標を返します。座標を渡すと、その地点の用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。API キーを key のクエリか Authorization: Bearer で渡してください。キーは queria.io の設定 (https://queria.io/settings/developer-keys) でログインして発行します。ブラウザから呼ぶときは、呼び出し元の Origin をキーに登録します。無料のキーで結果を公開するときは source.attribution を一緒に表示してください。地点の属性の区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。",
+      "地域コードか法人番号を渡すと、その地域・法人のよく使う指標を返します。座標を渡すと、その地点の用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向を返します。円や多角形を渡すと、その中の人口・世帯・施設を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。API キーを key のクエリか Authorization: Bearer で渡してください。キーは queria.io の設定 (https://queria.io/settings/developer-keys) でログインして発行します。ブラウザから呼ぶときは、呼び出し元の Origin をキーに登録します。無料のキーで結果を公開するときは source.attribution を一緒に表示してください。地点の属性の区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。",
   },
   servers: [{ url: "https://profile.queria.io" }],
   paths: {
@@ -149,6 +175,58 @@ export const openapi = {
         description: POINT_NOTE,
         parameters: [coordinate("lat", "緯度", 90), coordinate("lng", "経度", 180)],
         responses: { 200: json(ref("Point"), "地点の属性"), ...ERRORS },
+      },
+    },
+    "/v1/stats": {
+      get: {
+        summary: "円の中の人口・世帯・施設",
+        description: STATS_NOTE,
+        parameters: [
+          coordinate("lng", "円の中心の経度", 180),
+          coordinate("lat", "円の中心の緯度", 90),
+          {
+            name: "radius_m",
+            in: "query",
+            required: true,
+            description: "円の半径 (m)。10,000 まで",
+            schema: { type: "number", example: 1000 },
+          },
+          {
+            name: "stats",
+            in: "query",
+            required: false,
+            description: STATS_PARAM,
+            schema: { type: "string", example: "census,facilities" },
+          },
+        ],
+        responses: { 200: json(STATS_FEATURE, "円と、その中の値 (GeoJSON の Feature)"), ...ERRORS },
+      },
+      post: {
+        summary: "多角形・円の中の人口・世帯・施設",
+        description: `${STATS_NOTE}本文の area に GeoJSON の Polygon か MultiPolygon (Feature に包んでもよい) を渡すか、center ({lng, lat}) と radius_m で円を渡す。多角形は外接矩形が 250m メッシュ 20,000 個 (約 1,250km²) まで、頂点は 20,000 個まで。`,
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  area: { type: "object", description: "GeoJSON の Polygon か MultiPolygon" },
+                  center: object({ lng: { type: "number" }, lat: { type: "number" } }),
+                  radius_m: { type: "number" },
+                  stats: {
+                    type: "array",
+                    items: { type: "string", enum: ["census", "facilities", "meshes"] },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: json(STATS_FEATURE, "範囲と、その中の値 (GeoJSON の Feature)"),
+          ...ERRORS,
+        },
       },
     },
     "/v1/points/batch": batch(

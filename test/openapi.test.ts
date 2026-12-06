@@ -16,6 +16,7 @@ describe("仕様書", () => {
       "/v1/companies/{corporate_number}",
       "/v1/points",
       "/v1/points/batch",
+      "/v1/stats",
     ]);
   });
 

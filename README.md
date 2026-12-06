@@ -18,6 +18,8 @@ curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.i
 # 地点 (緯度・経度)。まとめて引くときは 20 件まで
 curl "https://profile.queria.io/v1/points?lat=36.0825&lng=140.1114&key=$QUERIA_API_KEY"
 curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.io/v1/points/batch -d '{"points":[{"lat":36.0825,"lng":140.1114}]}'
+# 円の中の人口・世帯・施設。多角形は POST で area に GeoJSON を渡す
+curl "https://profile.queria.io/v1/stats?lng=139.3952&lat=35.6713&radius_m=1000&stats=census,facilities&key=$QUERIA_API_KEY"
 ```
 
 API キーは `key` のクエリか `Authorization: Bearer` で渡します。キーは [queria.io](https://queria.io/settings/developer-keys) でログインして発行します。ブラウザから呼ぶときは、呼び出し元の Origin をキーに登録します。呼び出しの回数の上限は、無料のキーが 1 分に 300 回・1 日 5 万回、Pro のキーが 1 分に 3,000 回です。キーなしでも IP アドレスごとに 1 分に 10 回・1 日 100 回まで試せます。無料のキーで結果を公開するときは、応答の `source.attribution` も表示してください。

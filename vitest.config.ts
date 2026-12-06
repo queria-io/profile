@@ -39,7 +39,15 @@ export default defineConfig({
       // 本番は data.queria.io を GATEWAY で読む。テストは DATA_URL を空にして R2 の DATA を読む
       miniflare: {
         r2Buckets: ["DATA"],
-        serviceBindings: { GATEWAY: () => new Response(null, { status: 404 }) },
+        serviceBindings: {
+          GATEWAY: () => new Response(null, { status: 404 }),
+          // 範囲の統計を計算する routes の Worker。テストは受けた問い合わせをそのまま返す
+          ROUTES: async (request: Request) =>
+            Response.json(
+              { method: request.method, url: request.url, body: await request.text() },
+              { headers: { "content-type": "application/geo+json" } },
+            ),
+        },
         // 本番は queria.io の照合の Worker。テストはすべての呼び出しを通す
         // (断る場合は test/keys.test.ts が KEYS を差し替えて試す)
         workers: [

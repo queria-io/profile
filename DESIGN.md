@@ -13,11 +13,13 @@
 | `POST /v1/companies/batch` | 法人番号を 100 件まで | 同じ形の配列 |
 | `GET /v1/points?lat=&lng=` | 緯度・経度 | `queria/point_profile` の、点を含む区域・メッシュの行 |
 | `POST /v1/points/batch` | 緯度・経度を 20 件まで | 同じ形の配列 |
+| `GET /v1/stats?lng=&lat=&radius_m=` | 円の中心と半径 | 円の中の人口・世帯・施設 (GeoJSON の Feature) |
+| `POST /v1/stats` | 多角形 (GeoJSON) か、円の中心と半径 | 同じ形 |
 
 - 返すのはデータセットの 1 行だけ。API で値を計算しない。指標を増やすときはデータセットに列を足す
 - 任意のテーブルを引く汎用の API は作らない。キーの順に並べ、行グループを小さく書いたテーブルしか Range で速く引けないため。自由な集計は MCP の query と CLI で行う
 - 住所や企業名からの引き当ては、ジオコーダーと法人名寄せの役目。プロファイル API は ID (地域コード・法人番号) と座標を受けるだけにし、名前や住所の検索は持たない
-- 座標から地域コードを出すのはジオコーダーの逆引き (`/v1/reverse`)、座標の周りの駅や施設を探すのは場所の検索 (places-search の `/v1/nearby`) の役目。`/v1/points` は点を含む区域・メッシュの行を返すだけにし、地域コード・周りの地点・半径での集計は返さない
+- 座標から地域コードを出すのはジオコーダーの逆引き (`/v1/reverse`)、座標の周りの駅や施設を探すのは場所の検索 (places-search の `/v1/nearby`) の役目。`/v1/points` は点を含む区域・メッシュの行を返すだけにし、地域コード・周りの地点は返さない。円や多角形の中の集計は `/v1/stats` が返す
 
 ## 応答の形
 
@@ -155,7 +157,8 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 
 ## 決めたこと
 
-- パスは `/v1/areas/{code}`・`/v1/companies/{corporate_number}`・`/v1/points` の 3 本とバッチ
+- パスは `/v1/areas/{code}`・`/v1/companies/{corporate_number}`・`/v1/points`・`/v1/stats` の 4 本とバッチ
+- `/v1/stats` の計算 (250m メッシュの按分) は到達圏の stats と同じものを使うため、到達圏の API (routes.queria.io) の Worker の `Internal` を service binding (`ROUTES`) で呼ぶ。プロファイル API はキーを照合して回数を数え、問い合わせと応答をそのまま渡す。`ROUTES` が無い環境では 404 を返す
 - 地点の属性は、点を含む区域・メッシュの行を返すだけにする。最寄り駅・避難場所など周りの地点は場所の検索 (places-search) に、地域の統計は `/v1/areas` に置く
 - 値ごとに時点と出典を返す
 - データセットは分けたまま (引き当て = geocoder・company_resolver、属性 = area_profile・company_profile) にし、ID だけでつなぐ

@@ -1,5 +1,6 @@
 // プロファイル API (DESIGN.md)。地域コード・法人番号から、area_profile・company_profile の 1 行を返す。
-// 座標からは、その地点の属性を point_profile から返す。/v1/* は API キーを照合してから処理する (src/keys.ts)
+// 座標からは、その地点の属性を point_profile から返す。円・多角形の中の値 (/v1/stats) は routes の Worker に渡す。
+// /v1/* は API キーを照合してから処理する (src/keys.ts)
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { urlBucket } from "./boundary";
@@ -19,6 +20,8 @@ export type Env = PointEnv & {
   KEYS?: KeyService;
   /** 境界タイルを R2 の BOUNDARIES でなくこの URL から読む (手元の開発用、wrangler.dev.jsonc) */
   ASSETS_URL?: string;
+  /** 範囲の統計を計算する Worker (routes.queria.io の Worker の Internal)。無ければ /v1/stats は 404 */
+  ROUTES?: Fetcher;
 };
 
 /** バッチで受けるキーの数の上限 */
@@ -116,6 +119,23 @@ const points = async (request: Request, env: Env, key: string | undefined, log: 
   return json(await findPoint(env, c.lng, c.lat, log));
 };
 
+/**
+ * 円・多角形の中の人口・世帯・施設 (/v1/stats)。計算は到達圏と同じ按分を持つ routes の Worker が行い、
+ * ここはキーを照合して回数を数えたうえで、問い合わせをそのまま渡す
+ */
+const stats = async (request: Request, env: Env): Promise<Response> => {
+  if (!env.ROUTES) return error(404, "not_found", "このパスはありません");
+  const { search } = new URL(request.url);
+  const response = await env.ROUTES.fetch(`https://routes.internal/v1/stats${search}`, {
+    method: request.method,
+    headers: { "content-type": request.headers.get("content-type") ?? "application/json" },
+    body: request.method === "POST" ? await request.arrayBuffer() : undefined,
+  });
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(HEADERS)) if (k !== "content-type") headers.set(k, v);
+  return new Response(response.body, { status: response.status, headers });
+};
+
 const DOCS_CACHE = { "cache-control": "public, max-age=3600" };
 
 const route = async (request: Request, env: Env, log: ReadLog): Promise<Response> => {
@@ -127,6 +147,7 @@ const route = async (request: Request, env: Env, log: ReadLog): Promise<Response
     });
   }
   if (pathname === "/") return Response.redirect(new URL("/docs", request.url).toString(), 302);
+  if (pathname === "/v1/stats") return stats(request, env);
   const [, v1, kind, key, ...rest] = pathname.split("/");
   if (v1 === "v1" && kind === "points" && rest.length === 0) {
     return points(request, env, key || undefined, log);
