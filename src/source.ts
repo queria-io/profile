@@ -19,23 +19,34 @@ export type StoreAt = (prefix: string) => Store;
 /**
  * データセットの読み先。本番は DATA_URL (data.queria.io) を、data-gateway へのサービスバインディング
  * (GATEWAY、entrypoint は Internal) で読む。同じゾーンの Worker からは data.queria.io を fetch で読めない。
+ * セルフホストと手元の開発は GATEWAY を置かず、DATA_URL を公開の URL として読む。
  * テストは DATA_URL を空にして DATA (手元の R2) を読む
  */
 export type DataEnv = {
   DATA_URL?: string;
   GATEWAY?: Fetcher;
+  /** Queria の API トークン (任意、secret)。公開の URL から読むとき (セルフホスト) に名乗り、data.queria.io の上限をトークンごとにする */
+  QUERIA_TOKEN?: string;
   DATA?: R2Bucket;
   /** 応答のあとも裏の処理を続ける (ctx.waitUntil) */
   waitUntil?: (p: Promise<unknown>) => void;
 };
 
-export const storeAt = ({ DATA_URL: base, GATEWAY: gateway, DATA: bucket }: DataEnv): StoreAt => {
+export const storeAt = ({
+  DATA_URL: base,
+  GATEWAY: gateway,
+  QUERIA_TOKEN: token,
+  DATA: bucket,
+}: DataEnv): StoreAt => {
   if (base) {
     const f = gateway
       ? (((input: RequestInfo | URL, init?: RequestInit) =>
           gateway.fetch(input, init)) as typeof fetch)
       : undefined;
-    return (prefix) => httpStore(base + prefix, { fetch: f });
+    // サービスバインディングで読むときは名乗らない (Internal はトークンを見ない)
+    const headers: Record<string, string> =
+      !gateway && token ? { Authorization: `Bearer ${token}` } : {};
+    return (prefix) => httpStore(base + prefix, { fetch: f, headers });
   }
   if (bucket) return (prefix) => r2Store(bucket, prefix);
   throw new Error("DATA_URL is not set");

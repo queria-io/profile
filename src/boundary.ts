@@ -86,7 +86,7 @@ class R2Source implements Source {
 }
 
 /**
- * 境界タイルを R2 でなく URL から HTTP の Range で読むバケット (手元の開発用、wrangler.dev.jsonc の ASSETS_URL)。
+ * 境界タイルを R2 でなく URL から HTTP の Range で読むバケット (セルフホストと手元の開発、wrangler.self-host.jsonc の ASSETS_URL)。
  * R2Source が使う get (range つき) だけを持つ
  */
 export const urlBucket = (base: string): R2Bucket =>

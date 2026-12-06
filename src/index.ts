@@ -15,9 +15,9 @@ export type Env = PointEnv & {
   AREA_PROFILE_SOURCE: string;
   /** company_profile の置き場。同上 */
   COMPANY_PROFILE_SOURCE: string;
-  /** API キーの照合と回数の上限 (src/keys.ts)。無ければ照合しない (手元) */
+  /** API キーの照合と回数の上限 (src/keys.ts)。無ければ照合しない (セルフホスト・手元) */
   KEYS?: KeyService;
-  /** 境界タイルを R2 の BOUNDARIES でなくこの URL から読む (手元の開発用、wrangler.dev.jsonc) */
+  /** 境界タイルを R2 の BOUNDARIES でなくこの URL から読む (セルフホストと手元の開発、wrangler.self-host.jsonc) */
   ASSETS_URL?: string;
 };
 
