@@ -4,7 +4,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { urlBucket } from "./boundary";
-import { checkKey, type KeyService } from "./keys";
+import { checkKey, type KeyService, withoutKey } from "./keys";
 import { DOCS_HTML, openapi } from "./openapi";
 import { type ReadLog } from "./parquet";
 import { findPoint, type PointEnv } from "./points";
@@ -125,7 +125,8 @@ const points = async (request: Request, env: Env, key: string | undefined, log: 
  */
 const stats = async (request: Request, env: Env): Promise<Response> => {
   if (!env.ROUTES) return error(404, "not_found", "このパスはありません");
-  const { search } = new URL(request.url);
+  // API キーは照合で使い終えたので、渡す先の問い合わせ (とそのログ) に残さない
+  const { search } = withoutKey(new URL(request.url));
   const response = await env.ROUTES.fetch(`https://routes.internal/v1/stats${search}`, {
     method: request.method,
     // ほかの POST と同じく Content-Type を問わず本文を JSON として受ける。渡す先は JSON の Content-Type でないと本文を読まない

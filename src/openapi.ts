@@ -205,7 +205,7 @@ export const openapi = {
             in: "query",
             required: true,
             description: "円の半径 (m)。10,000 まで",
-            schema: { type: "number", example: 1000 },
+            schema: { type: "number", exclusiveMinimum: 0, maximum: 10000, example: 1000 },
           },
           {
             name: "stats",
@@ -232,7 +232,7 @@ export const openapi = {
                 properties: {
                   area: { type: "object", description: "GeoJSON の Polygon か MultiPolygon" },
                   center: object({ lng: { type: "number" }, lat: { type: "number" } }),
-                  radius_m: { type: "number" },
+                  radius_m: { type: "number", exclusiveMinimum: 0, maximum: 10000 },
                   stats: {
                     type: "array",
                     items: { type: "string", enum: ["census", "facilities", "meshes"] },
@@ -243,8 +243,8 @@ export const openapi = {
           },
         },
         responses: {
-          200: json(STATS_FEATURE, "範囲と、その中の値 (GeoJSON の Feature)"),
-          ...ERRORS,
+          200: geojson(STATS_FEATURE, "範囲と、その中の値 (GeoJSON の Feature)"),
+          ...STATS_ERRORS,
         },
       },
     },
