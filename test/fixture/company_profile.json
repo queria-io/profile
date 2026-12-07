@@ -4,6 +4,7 @@
     "profile.company": [
       "company/company/shard=771/data_0.parquet",
       "company/company/shard=860/data_0.parquet"
-    ]
+    ],
+    "profile.financials": ["company/financials/shard=771/data_0.parquet"]
   }
 }

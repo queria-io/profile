@@ -11,6 +11,7 @@
 | `POST /v1/areas/batch` | 上と同じコードを 100 件まで | 同じ形の配列 |
 | `GET /v1/companies/{corporate_number}` | 法人番号 (13 桁) | `queria/company_profile` の `profile.company` の 1 行 |
 | `POST /v1/companies/batch` | 法人番号を 100 件まで | 同じ形の配列 |
+| `GET /v1/companies/{id}/financials?country=&as_of=` | 会社の ID (`country` が JP なら法人番号、US なら CIK) と時点 | JP は `queria/company_profile` の `profile.financials`、US は `queria/us_filings` の `main.company_financial_history` の、時点で公表済みだった行 |
 | `GET /v1/points?lat=&lng=` | 緯度・経度 | `queria/point_profile` の、点を含む区域・メッシュの行 |
 | `POST /v1/points/batch` | 緯度・経度を 20 件まで | 同じ形の配列 |
 
@@ -121,6 +122,39 @@
 - PMTiles にしないのは、tippecanoe の作成と R2 へのアップロードを Sync の外で行うことになり、FDL の `refs/heads/main` に従って読む先が切り替わらないため。Parquet なら他の表と同じく、Sync で main が進めば読む先も切り替わる
 - メッシュコードの式は `macros/mesh.sql` と `src/mesh.ts` で同じにする
 
+## 法人の財務 (`/v1/companies/{id}/financials`)
+
+年次の開示書類 (日本は有価証券報告書と訂正有価証券報告書、米国は 10-K・20-F・40-F とその訂正) の財務の値を、決算期ごとに返す。`as_of` を渡すと、その時点で公表済みだった書類の値を返し、後の訂正を混ぜない。手元の時系列 (株価など) と組み合わせて検証するときに、その時点では知り得なかった値を使わずに済む。
+
+```json
+{
+  "company": { "id": "1180301018771", "country": "JP", "name": "トヨタ自動車株式会社" },
+  "as_of": "2025-06-30T23:59:59+09:00",
+  "periods": [
+    {
+      "fiscal_year": 2025, "period_start": "2024-04-01", "period_end": "2025-03-31",
+      "disclosed_at": "2025-06-18T15:30:00+09:00", "is_amendment": false,
+      "accounting_standard": "IFRS", "is_consolidated": true, "currency": "JPY",
+      "values": { "revenue": 48036704000000, "…": null },
+      "document": { "id": "S100VWVY", "url": "https://disclosure2.edinet-fsa.go.jp/…" }
+    }
+  ],
+  "source": { "dataset": "queria/company_profile", "version": "…", "attribution": ["…"] }
+}
+```
+
+- 元は国ごとの表。どちらも 1 書類 1 行で、`disclosed_at` (書類の公表日時) と `superseded_at` (同じ決算期の次の書類の公表日時) を持ち、ID の下 3 桁 (`shard`) ごとのファイルに分けてある
+  - JP: `company_profile.profile.financials` (`edinet.main.mart_company_financial_history` を法人番号で分けたもの)。時刻は EDINET の提出日時で、タイムゾーンの無い日本時間
+  - US: `us_filings.main.company_financial_history`。ID は CIK (表では 10 桁に 0 で埋めたもの。パスでは先頭の 0 を省ける)。時刻は SEC の受付日時で、UTC
+- 項目 (`values`) のキーは国によらず同じにし、その国の表に無い項目 (US の経常利益・BPS・従業員数など) は null。通貨は期ごとに `currency` (US は書類ごとに通貨が違う)
+- ある時点 t に公表済みだった行は `disclosed_at <= t` かつ (`superseded_at` が null か `> t`)。`as_of` を省くと `superseded_at` が null の行 (各決算期の最新)。API は行を選ぶだけで、値を計算しない
+- 会社の ID の種類は国で決まるので、`country` (ISO 3166-1 の 2 文字、既定 JP) で分ける。ID の桁数で見分けると、国を足したときに重なる (英国の会社番号と米国の CIK はどちらも数字)。パスは国で分けない
+- `as_of` は日付か、タイムゾーン付きの日時。日付はその国の時間でその日の終わり (その日に公表された書類を含む)。タイムゾーンの無い日時は受けない。どの時間か決まらないため
+- 時刻は国の時間で返す (JP は +09:00、US は UTC の Z)。`as_of` の日付もこの時間で読む
+- `superseded_at` は返さない。`as_of` より後の訂正があることが分かってしまうため
+- 会社名は最新の書類の提出者名。商号の変更の履歴は持たない
+- エラーの `message` は英語 (公開する API のコードは英語で書く)
+
 ## データの読み方
 
 ジオコーダー・法人名寄せと同じく、DuckDB もカタログも使わず、Parquet を Range で読む。データセットは data.queria.io の `datasets/queria/<名前>/` を、data-gateway へのサービスバインディング (`GATEWAY`、entrypoint は `Internal`) で読む。この入口は同じ Cloudflare アカウントの Worker 用で、トークンなしで公開データを読める。R2 のバインディングでデータセットを読まない。
@@ -135,6 +169,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 | `area_profile.profile.small_area` | 都道府県コード (`prefecture_code=08/`) | 1,024 行 | 約 4,700 |
 | `area_profile.profile.city` | 分けない | 既定 | 約 1,900 (丸ごと読む) |
 | `company_profile.profile.company` | 法人番号の下 3 桁 (`shard=123/`) | 2,048 行 | 約 5,000 |
+| `company_profile.profile.financials` | 法人番号の下 3 桁 (`shard=123/`) | 2,048 行 | 数十 (丸ごと読む) |
 
 - 表はまるごと作り直す。削除ファイルと列の改名は fdl-js が読むので正しい行を返すが、削除ファイルがあると読む回数が増える
 - 実測 (法人名寄せの逆引き): R2 の Parquet で中央値 約 450 ms。速さはバッチと、Cache API に覚えたフッターの使い回しで出す。キャッシュは測ってから決める
@@ -156,7 +191,8 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 
 ## 決めたこと
 
-- パスは `/v1/areas/{code}`・`/v1/companies/{corporate_number}`・`/v1/points` の 3 本とバッチ
+- パスは `/v1/areas/{code}`・`/v1/companies/{corporate_number}`・`/v1/points` の 3 本とバッチ、法人の財務 `/v1/companies/{id}/financials`
+- 財務は国 (`country`) で ID の種類を分け、パスは増やさない (UD 12/7)
 - 地点の属性は、点を含む区域・メッシュの行を返すだけにする。最寄り駅・避難場所など周りの地点は場所の検索 (places-search) に、地域の統計は `/v1/areas` に置く
 - 値ごとに時点と出典を返す
 - データセットは分けたまま (引き当て = geocoder・company_resolver、属性 = area_profile・company_profile) にし、ID だけでつなぐ

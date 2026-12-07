@@ -12,6 +12,9 @@ const ATTRIBUTION = {
     "出典：国税庁法人番号公表サイト（国税庁）（https://www.houjin-bangou.nta.go.jp/）のデータを Queria が加工して作成",
     "出典：gBizINFO、EDINET、調達ポータル、女性の活躍推進企業データベースの公開データを Queria が加工して作成",
   ],
+  "queria/us_filings": [
+    "出典：U.S. Securities and Exchange Commission, EDGAR（companyfacts.zip・submissions.zip）。Queria が加工したもので、SEC が内容を保証するものではありません",
+  ],
   "queria/point_profile": [
     "出典：「国土数値情報（洪水浸水想定区域・内水浸水想定区域・高潮浸水想定区域・津波浸水想定・土砂災害警戒区域・行政区域）」（国土交通省）、「不動産情報ライブラリ（都市計画決定GISデータ・地形区分に基づく液状化の発生傾向図）」（国土交通省）を Queria が加工して作成",
     "出典：国土地理院（標高タイル）",

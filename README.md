@@ -1,6 +1,6 @@
 # Queria Profile API
 
-地域コードか法人番号を渡すと、その地域・法人のよく使う指標を、時点と出典つきで返す API です。値は Queria の公開データセット `queria/area_profile` と `queria/company_profile` の 1 行です。
+地域コードか法人番号を渡すと、その地域・法人のよく使う指標を、時点と出典つきで返す API です。値は Queria の公開データセット `queria/area_profile` と `queria/company_profile` の 1 行です。法人番号 (米国企業は CIK) を渡すと、ある時点で公表済みだった年次の開示書類の財務の値も返します (`queria/company_profile`・`queria/us_filings`)。
 
 座標を渡すと、その地点の用途地域・浸水想定区域 (洪水・内水・高潮・津波)・土砂災害警戒区域・液状化の傾向・標高を返します。値は `queria/point_profile` の、点を含む区域・メッシュの行と、`queria/elevation`（国土地理院の標高タイル）の点を含む約 10m の画素の標高です。範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。
 
@@ -13,6 +13,10 @@
 curl -H "Authorization: Bearer $QUERIA_API_KEY" https://profile.queria.io/v1/areas/08220
 # 法人番号 (13 桁)
 curl -H "Authorization: Bearer $QUERIA_API_KEY" https://profile.queria.io/v1/companies/1180301018771
+# 法人の財務。as_of の時点で公表済みだった決算 (後の訂正を混ぜない)
+curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/companies/1180301018771/financials?as_of=2025-06-30"
+# 米国企業は country=US と CIK
+curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/companies/320193/financials?country=US"
 # 100 件までまとめて
 curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.io/v1/areas/batch -d '{"codes":["08220","13101"]}'
 # 地点 (緯度・経度)。まとめて引くときは 20 件まで
@@ -36,7 +40,7 @@ pnpm self-host
 
 `https://profile.<アカウントのサブドメイン>.workers.dev` で API が動きます。設定は [`wrangler.self-host.jsonc`](wrangler.self-host.jsonc) にあります。
 
-- データセット（`queria/area_profile`・`queria/company_profile`・`queria/point_profile`）は `https://data.queria.io/datasets/queria/` の下から、境界タイルは `https://assets.queria.io/boundaries/` から HTTP の Range で読みます。データのコピーもバケットも要りません。データセットは Queria の更新にそのまま追従します
+- データセット（`queria/area_profile`・`queria/company_profile`・`queria/point_profile`・`queria/us_filings`）は `https://data.queria.io/datasets/queria/` の下から、境界タイルは `https://assets.queria.io/boundaries/` から HTTP の Range で読みます。データのコピーもバケットも要りません。データセットは Queria の更新にそのまま追従します
 - 境界タイルは設定の `BOUNDARY_TILES_FILE` が指すファイルに固定されます。新しい境界を使うときは、本番の `wrangler.jsonc` と同じ値に書き換えてデプロイし直します
 - data.queria.io の上限は IP アドレスごとに 1 分 300 回のデータファイルの読みです。足りないときは、Queria の API トークン（`qk_`）を secret の `QUERIA_TOKEN` に入れます（`npx wrangler secret put QUERIA_TOKEN -c wrangler.self-host.jsonc`）。上限がトークンごとに 1 分 3,000 回になります
 - API キーの照合と回数の上限は付けていません。外に公開するときは、Cloudflare の WAF のレート制限などで上限をかけます

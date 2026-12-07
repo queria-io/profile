@@ -4,6 +4,7 @@ declare namespace Cloudflare {
     DATA: R2Bucket;
     AREA_PROFILE_SOURCE: string;
     COMPANY_PROFILE_SOURCE: string;
+    US_FILINGS_SOURCE: string;
     POINT_PROFILE_SOURCE: string;
     ELEVATION_SOURCE: string;
     BOUNDARIES: R2Bucket;
