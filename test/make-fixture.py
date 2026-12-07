@@ -1,7 +1,7 @@
 """テストのデータ (test/fixture/) を作る。
 
-area_profile と company_profile から数行を取り出し、データセットと同じ分け方
-(町丁目は prefecture_code、法人は shard) と行グループ (2,048 行) で Parquet に書く。
+area_profile・company_profile・us_filings から数行を取り出し、データセットと同じ分け方
+(町丁目は prefecture_code、法人と米国企業は shard) と行グループ (2,048 行) で Parquet に書く。
 目録 (area_profile.json・company_profile.json) は src/source.ts の fromManifest が読む形。
 
     uv run --with duckdb python test/make-fixture.py
@@ -26,11 +26,14 @@ CITY_CODES = ["08220", "14100", "14101", "13100", "13101"]
 SMALL_AREA = "key_code LIKE '08220%' OR key_code LIKE '13101%'"
 # 下 3 桁が 771 の法人 (トヨタ自動車を含む 1 つの shard)
 COMPANIES = "corporate_number LIKE '%771'"
+# 下 3 桁が 193 の米国企業 (2009 年度を訂正した Apple を含む 1 つの shard)
+US_COMPANIES = "cik LIKE '%193'"
 
 con = duckdb.connect()
 con.execute("INSTALL ducklake; LOAD ducklake; INSTALL sqlite; LOAD sqlite; INSTALL httpfs; LOAD httpfs")
 con.execute(f"ATTACH '{os.environ.get('AREA_PROFILE', PUBLIC.format('area_profile'))}' AS ap (READ_ONLY)")
 con.execute(f"ATTACH '{os.environ.get('COMPANY_PROFILE', PUBLIC.format('company_profile'))}' AS cp (READ_ONLY)")
+con.execute(f"ATTACH '{os.environ.get('US_FILINGS', PUBLIC.format('us_filings'))}' AS us (READ_ONLY)")
 
 shutil.rmtree(OUT, ignore_errors=True)
 OUT.mkdir(parents=True)
@@ -76,5 +79,16 @@ company = {
         ),
     },
 }
+us_filings = {
+    "version": "fixture",
+    "tables": {
+        "main.company_financial_history": write(
+            f"SELECT * FROM us.main.company_financial_history WHERE {US_COMPANIES} ORDER BY cik, period_end, disclosed_at",
+            "us/company_financial_history",
+            "shard",
+        ),
+    },
+}
+(OUT / "us_filings.json").write_text(json.dumps(us_filings, indent=2) + "\n")
 (OUT / "area_profile.json").write_text(json.dumps(area, indent=2) + "\n")
 (OUT / "company_profile.json").write_text(json.dumps(company, indent=2) + "\n")

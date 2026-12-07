@@ -56,6 +56,7 @@ export default class extends WorkerEntrypoint {
           DATA_URL: "",
           AREA_PROFILE_SOURCE: "fixture/area_profile.json",
           COMPANY_PROFILE_SOURCE: "fixture/company_profile.json",
+          US_FILINGS_SOURCE: "fixture/us_filings.json",
           POINT_PROFILE_SOURCE: "fixture/point_profile.json",
           ELEVATION_SOURCE: "fixture/elevation.json",
         },

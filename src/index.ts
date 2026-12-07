@@ -3,7 +3,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { urlBucket } from "./boundary";
-import { findFinancials, isCountry } from "./financials";
+import { checkRequest, findFinancials, isCountry } from "./financials";
 import { checkKey, type KeyService } from "./keys";
 import { DOCS_HTML, openapi } from "./openapi";
 import { type ReadLog } from "./parquet";
@@ -16,6 +16,8 @@ export type Env = PointEnv & {
   AREA_PROFILE_SOURCE: string;
   /** company_profile の置き場。同上 */
   COMPANY_PROFILE_SOURCE: string;
+  /** us_filings (the financials of US companies). Same as above */
+  US_FILINGS_SOURCE: string;
   /** API キーの照合と回数の上限 (src/keys.ts)。無ければ照合しない (セルフホスト・手元) */
   KEYS?: KeyService;
   /** 境界タイルを R2 の BOUNDARIES でなくこの URL から読む (セルフホストと手元の開発、wrangler.self-host.jsonc) */
@@ -122,11 +124,12 @@ const financials = async (request: Request, env: Env, id: string, log: ReadLog) 
   if (request.method !== "GET") return error(405, "method_not_allowed", "Use GET");
   const params = new URL(request.url).searchParams;
   const country = (params.get("country") ?? "JP").toUpperCase();
-  if (!isCountry(country)) {
-    return error(400, "invalid_request", "country must be JP (more countries will follow)");
-  }
-  const index = await loadIndex(storeAt(env), env.COMPANY_PROFILE_SOURCE, env.waitUntil);
-  const found = await findFinancials(index, id, country, params.get("as_of"), log);
+  if (!isCountry(country)) return error(400, "invalid_request", "country must be JP or US");
+  const checked = checkRequest(id, country, params.get("as_of"));
+  if ("error" in checked) return error(400, checked.error.code, checked.error.message);
+  const source = country === "US" ? env.US_FILINGS_SOURCE : env.COMPANY_PROFILE_SOURCE;
+  const index = await loadIndex(storeAt(env), source, env.waitUntil);
+  const found = await findFinancials(index, checked.id, country, checked.t, log);
   return "error" in found
     ? error(
         found.error.code === "invalid_request" ? 400 : 404,

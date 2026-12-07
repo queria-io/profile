@@ -13,6 +13,7 @@
     "DATA_URL": "https://data.queria.io/",
     "AREA_PROFILE_SOURCE": "datasets/queria/area_profile/",
     "COMPANY_PROFILE_SOURCE": "datasets/queria/company_profile/",
+    "US_FILINGS_SOURCE": "datasets/queria/us_filings/",
     "POINT_PROFILE_SOURCE": "datasets/queria/point_profile/",
     "ELEVATION_SOURCE": "datasets/queria/elevation/",
     // 境界タイルのファイル。新しい境界を使うときは本番の wrangler.jsonc と同じ値に書き換えてデプロイし直す

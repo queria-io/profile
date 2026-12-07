@@ -1,0 +1,6 @@
+{
+  "version": "fixture",
+  "tables": {
+    "main.company_financial_history": ["us/company_financial_history/shard=193/data_0.parquet"]
+  }
+}

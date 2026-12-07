@@ -18,13 +18,13 @@ type Period = {
   period_end: string;
   disclosed_at: string;
   is_amendment: boolean;
+  currency: string | null;
   values: Record<string, unknown>;
   document: { id: string; url: string | null };
 };
 type Body = {
   company: { id: string; country: string; name: string };
   as_of: string | null;
-  currency: string;
   periods: Period[];
   source: { dataset: string };
 };
@@ -38,7 +38,6 @@ describe("financials", () => {
     const b = await body();
     expect(b.company).toEqual({ id: TOYOTA, country: "JP", name: "トヨタ自動車株式会社" });
     expect(b.as_of).toBeNull();
-    expect(b.currency).toBe("JPY");
     expect(b.source.dataset).toBe("queria/company_profile");
     const ends = b.periods.map((p) => p.period_end);
     expect(ends).toEqual([...ends].sort());
@@ -46,6 +45,7 @@ describe("financials", () => {
     expect(last(b)).toMatchObject({
       period_end: "2026-03-31",
       is_amendment: true,
+      currency: "JPY",
       disclosed_at: "2026-07-10T15:33:00+09:00",
       values: { revenue: 50684952000001 },
     });
@@ -79,7 +79,37 @@ describe("financials", () => {
     expect((await get("?as_of=2025-02-30")).status).toBe(400);
     expect((await get("?as_of=2025-06-18T15:00:00")).status).toBe(400);
     expect((await get("?country=XX")).status).toBe(400);
+    expect((await get("?country=US", "12345678901")).status).toBe(400);
     expect((await get("", "9999999999771")).status).toBe(404);
+  });
+});
+
+describe("US financials (country=US, CIK)", () => {
+  const apple = async (query = "") =>
+    (await (await get(`?country=US${query}`, "320193")).json()) as Body;
+  const fy2009 = (b: Body) => b.periods.find((p) => p.period_end === "2009-09-26");
+
+  it("takes a CIK without the leading zeros and returns times in UTC", async () => {
+    const b = await apple();
+    expect(b.company).toEqual({ id: "0000320193", country: "US", name: "Apple Inc." });
+    expect(b.source.dataset).toBe("queria/us_filings");
+    expect(fy2009(b)).toMatchObject({
+      is_amendment: true,
+      currency: "USD",
+      disclosed_at: "2010-01-25T21:25:58Z",
+      values: { revenue: 42905000000, ordinary_income: null },
+      document: { id: "0001193125-10-012091" },
+    });
+  });
+
+  it("returns the report as first filed before the restatement", async () => {
+    const b = await apple("&as_of=2009-12-31");
+    expect(b.as_of).toBe("2009-12-31T23:59:59Z");
+    expect(last(b)).toMatchObject({
+      period_end: "2009-09-26",
+      is_amendment: false,
+      values: { revenue: 36537000000 },
+    });
   });
 });
 

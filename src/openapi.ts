@@ -146,9 +146,12 @@ export const openapi = {
       get: {
         summary: "法人の財務 (ある時点で公表済みだった決算)",
         description:
-          "有価証券報告書と訂正有価証券報告書の財務の値を決算期ごとに返します。as_of を渡すと、その時点で公表済みだった書類の値を返し、後の訂正を混ぜません。手元の時系列と組み合わせるときに、その時点では知り得なかった値を使わずに済みます。値はデータセット company_profile.profile.financials の行のままです",
+          "年次の開示書類 (日本は有価証券報告書と訂正有価証券報告書、米国は 10-K・20-F・40-F とその訂正) の財務の値を決算期ごとに返します。as_of を渡すと、その時点で公表済みだった書類の値を返し、後の訂正を混ぜません。手元の時系列と組み合わせるときに、その時点では知り得なかった値を使わずに済みます。値はデータセットの行のままです (JP は company_profile.profile.financials、US は us_filings.main.company_financial_history)。その国の表に無い項目は null",
         parameters: [
-          pathParam("id", "会社の ID。country が JP (既定) なら法人番号 (13 桁)"),
+          pathParam(
+            "id",
+            "会社の ID。country が JP (既定) なら法人番号 (13 桁)、US なら CIK (10 桁まで、先頭の 0 は省ける)",
+          ),
           {
             name: "country",
             in: "query",
@@ -161,7 +164,7 @@ export const openapi = {
             in: "query",
             required: false,
             description:
-              "この時点で公表済みだった書類の値を返す。日付 (2025-06-30) はその国の時間でその日の終わり、日時はタイムゾーンを付ける (2025-06-30T15:00:00+09:00)。省くと各決算期の最新の書類",
+              "この時点で公表済みだった書類の値を返す。日付 (2025-06-30) はその国の時間 (JP は日本時間、US は UTC) でその日の終わり、日時はタイムゾーンを付ける (2025-06-30T15:00:00+09:00)。省くと各決算期の最新の書類",
             schema: { type: "string" },
           },
         ],
@@ -283,7 +286,6 @@ export const openapi = {
           name: { type: "string", description: "最新の書類の提出者名" },
         }),
         as_of: nullable("string", "受けた as_of をその国の時間で書いたもの。省いたときは null"),
-        currency: { type: "string", description: "値の通貨 (JPY)" },
         periods: {
           type: "array",
           items: object({
@@ -292,13 +294,21 @@ export const openapi = {
             period_end: { type: "string" },
             disclosed_at: {
               type: "string",
-              description: "書類が公表された日時 (EDINET の提出日時、その国の時間)",
+              description:
+                "書類が公表された日時 (JP は EDINET の提出日時で日本時間、US は SEC の受付日時で UTC)",
             },
             is_amendment: { type: "boolean", description: "訂正報告書の値か" },
             accounting_standard: nullable("string"),
-            is_consolidated: nullable("boolean", "連結の値か"),
+            is_consolidated: nullable("boolean", "連結の値か (US は null)"),
+            currency: nullable("string", "金額の通貨 (JPY・USD など)"),
             values: object(Object.fromEntries(ITEMS.map((k) => [k, nullable("number")]))),
-            document: object({ id: { type: "string" }, url: nullable("string") }),
+            document: object({
+              id: {
+                type: "string",
+                description: "書類の ID (JP は EDINET の書類管理番号、US は受付番号)",
+              },
+              url: nullable("string"),
+            }),
           }),
         },
         source: ref("Source"),
