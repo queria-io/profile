@@ -7,6 +7,8 @@ import files from "virtual:fixture";
 
 const BASE = "https://profile.test/v1/companies";
 const TOYOTA = "1180301018771";
+/** 2026 年 3 月期の有価証券報告書を 2026-06-18 に訂正した会社 (同じ shard の実在の行) */
+const AMENDED = "5010001008771";
 
 beforeAll(async () => {
   await Promise.all(
@@ -44,20 +46,26 @@ describe("financials", () => {
     expect(new Set(ends).size).toBe(ends.length);
     expect(last(b)).toMatchObject({
       period_end: "2026-03-31",
-      is_amendment: true,
+      is_amendment: false,
       currency: "JPY",
-      disclosed_at: "2026-07-10T15:33:00+09:00",
-      values: { revenue: 50684952000001 },
+      disclosed_at: "2026-06-10T15:33:00+09:00",
+      values: { revenue: 50684952000000 },
     });
   });
 
-  it("leaves out corrections made public after as_of", async () => {
-    const b = await body("?as_of=2026-06-30");
-    expect(b.as_of).toBe("2026-06-30T23:59:59+09:00");
-    expect(last(b)).toMatchObject({
+  it("returns the amended report, and the original one before the amendment was made public", async () => {
+    const latest = async (query = "") => last((await (await get(query, AMENDED)).json()) as Body);
+    expect(await latest()).toMatchObject({
+      period_end: "2026-03-31",
+      is_amendment: true,
+      disclosed_at: "2026-06-18T11:38:00+09:00",
+      document: { id: "S100YDK3" },
+    });
+    expect(await latest("?as_of=2026-06-17")).toMatchObject({
       period_end: "2026-03-31",
       is_amendment: false,
-      values: { revenue: 50684952000000 },
+      disclosed_at: "2026-06-12T14:20:00+09:00",
+      document: { id: "S100YB25" },
     });
   });
 
