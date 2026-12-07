@@ -283,7 +283,7 @@ export const openapi = {
         company: object({
           id: { type: "string" },
           country: { type: "string" },
-          name: { type: "string", description: "最新の書類の提出者名" },
+          name: { type: "string", description: "as_of までに公表された最後の書類の提出者名" },
         }),
         as_of: nullable("string", "受けた as_of をその国の時間で書いたもの。省いたときは null"),
         periods: {
