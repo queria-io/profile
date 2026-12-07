@@ -1,6 +1,6 @@
 # Queria Profile API
 
-地域コードか法人番号を渡すと、その地域・法人のよく使う指標を、時点と出典つきで返す API です。値は Queria の公開データセット `queria/area_profile` と `queria/company_profile` の 1 行です。
+地域コードか法人番号を渡すと、その地域・法人のよく使う指標を、時点と出典つきで返す API です。値は Queria の公開データセット `queria/area_profile` と `queria/company_profile` の 1 行です。法人番号を渡すと、ある時点で公表済みだった有価証券報告書の財務の値も返します。
 
 座標を渡すと、その地点の用途地域・浸水想定区域 (洪水・内水・高潮・津波)・土砂災害警戒区域・液状化の傾向・標高を返します。値は `queria/point_profile` の、点を含む区域・メッシュの行と、`queria/elevation`（国土地理院の標高タイル）の点を含む約 10m の画素の標高です。範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。
 
@@ -13,6 +13,8 @@
 curl -H "Authorization: Bearer $QUERIA_API_KEY" https://profile.queria.io/v1/areas/08220
 # 法人番号 (13 桁)
 curl -H "Authorization: Bearer $QUERIA_API_KEY" https://profile.queria.io/v1/companies/1180301018771
+# 法人の財務。as_of の時点で公表済みだった決算 (後の訂正を混ぜない)
+curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/companies/1180301018771/financials?as_of=2025-06-30"
 # 100 件までまとめて
 curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.io/v1/areas/batch -d '{"codes":["08220","13101"]}'
 # 地点 (緯度・経度)。まとめて引くときは 20 件まで

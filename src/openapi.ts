@@ -1,5 +1,6 @@
 // 仕様書 (/openapi.json) と、それを人が読める形で出すページ (/docs)。応答の形を変えたら、ここも同じ PR で直す
 // (test/openapi.test.ts が、経路と仕様書のパスがそろっていることを確かめる)。指標の名前は src/indicators.ts から作る
+import { COUNTRIES, ITEMS } from "./financials";
 import { CITY, COMPANY, type Indicator, SMALL } from "./indicators";
 
 /** API のバージョン。1.0.0 より前は互換性を約束しない */
@@ -141,6 +142,36 @@ export const openapi = {
         },
       },
     },
+    "/v1/companies/{id}/financials": {
+      get: {
+        summary: "法人の財務 (ある時点で公表済みだった決算)",
+        description:
+          "有価証券報告書と訂正有価証券報告書の財務の値を決算期ごとに返します。as_of を渡すと、その時点で公表済みだった書類の値を返し、後の訂正を混ぜません。手元の時系列と組み合わせるときに、その時点では知り得なかった値を使わずに済みます。値はデータセット company_profile.profile.financials の行のままです",
+        parameters: [
+          pathParam("id", "会社の ID。country が JP (既定) なら法人番号 (13 桁)"),
+          {
+            name: "country",
+            in: "query",
+            required: false,
+            description: "会社の国 (ISO 3166-1 の 2 文字)。ID の種類は国で決まる。省くと JP",
+            schema: { type: "string", enum: Object.keys(COUNTRIES), default: "JP" },
+          },
+          {
+            name: "as_of",
+            in: "query",
+            required: false,
+            description:
+              "この時点で公表済みだった書類の値を返す。日付 (2025-06-30) はその国の時間でその日の終わり、日時はタイムゾーンを付ける (2025-06-30T15:00:00+09:00)。省くと各決算期の最新の書類",
+            schema: { type: "string" },
+          },
+        ],
+        responses: {
+          200: json(ref("Financials"), "決算期の古い順の財務"),
+          404: error("その会社の財務が無い (code: not_found)"),
+          ...ERRORS,
+        },
+      },
+    },
     "/v1/companies/batch": batch(
       "codes",
       { type: "array", items: { type: "string" } },
@@ -243,6 +274,33 @@ export const openapi = {
           assignment_date: nullable("string"),
         }),
         indicators: indicators(COMPANY),
+        source: ref("Source"),
+      }),
+      Financials: object({
+        company: object({
+          id: { type: "string" },
+          country: { type: "string" },
+          name: { type: "string", description: "最新の書類の提出者名" },
+        }),
+        as_of: nullable("string", "受けた as_of をその国の時間で書いたもの。省いたときは null"),
+        currency: { type: "string", description: "値の通貨 (JPY)" },
+        periods: {
+          type: "array",
+          items: object({
+            fiscal_year: nullable("integer", "決算期末の年"),
+            period_start: nullable("string"),
+            period_end: { type: "string" },
+            disclosed_at: {
+              type: "string",
+              description: "書類が公表された日時 (EDINET の提出日時、その国の時間)",
+            },
+            is_amendment: { type: "boolean", description: "訂正報告書の値か" },
+            accounting_standard: nullable("string"),
+            is_consolidated: nullable("boolean", "連結の値か"),
+            values: object(Object.fromEntries(ITEMS.map((k) => [k, nullable("number")]))),
+            document: object({ id: { type: "string" }, url: nullable("string") }),
+          }),
+        },
         source: ref("Source"),
       }),
       Point: object({

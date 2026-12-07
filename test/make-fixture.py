@@ -69,6 +69,11 @@ company = {
             "company/company",
             "shard",
         ),
+        "profile.financials": write(
+            f"SELECT * FROM cp.profile.financials WHERE {COMPANIES} ORDER BY corporate_number, period_end, disclosed_at, doc_id",
+            "company/financials",
+            "shard",
+        ),
     },
 }
 (OUT / "area_profile.json").write_text(json.dumps(area, indent=2) + "\n")

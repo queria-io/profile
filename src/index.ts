@@ -3,6 +3,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { urlBucket } from "./boundary";
+import { findFinancials, isCountry } from "./financials";
 import { checkKey, type KeyService } from "./keys";
 import { DOCS_HTML, openapi } from "./openapi";
 import { type ReadLog } from "./parquet";
@@ -116,6 +117,25 @@ const points = async (request: Request, env: Env, key: string | undefined, log: 
   return json(await findPoint(env, c.lng, c.lat, log));
 };
 
+/** /v1/companies/{id}/financials?country=&as_of= (src/financials.ts) */
+const financials = async (request: Request, env: Env, id: string, log: ReadLog) => {
+  if (request.method !== "GET") return error(405, "method_not_allowed", "Use GET");
+  const params = new URL(request.url).searchParams;
+  const country = (params.get("country") ?? "JP").toUpperCase();
+  if (!isCountry(country)) {
+    return error(400, "invalid_request", "country must be JP (more countries will follow)");
+  }
+  const index = await loadIndex(storeAt(env), env.COMPANY_PROFILE_SOURCE, env.waitUntil);
+  const found = await findFinancials(index, id, country, params.get("as_of"), log);
+  return "error" in found
+    ? error(
+        found.error.code === "invalid_request" ? 400 : 404,
+        found.error.code,
+        found.error.message,
+      )
+    : json(found);
+};
+
 const DOCS_CACHE = { "cache-control": "public, max-age=3600" };
 
 const route = async (request: Request, env: Env, log: ReadLog): Promise<Response> => {
@@ -130,6 +150,9 @@ const route = async (request: Request, env: Env, log: ReadLog): Promise<Response
   const [, v1, kind, key, ...rest] = pathname.split("/");
   if (v1 === "v1" && kind === "points" && rest.length === 0) {
     return points(request, env, key || undefined, log);
+  }
+  if (v1 === "v1" && kind === "companies" && key && rest.length === 1 && rest[0] === "financials") {
+    return financials(request, env, decodeURIComponent(key), log);
   }
   if (v1 !== "v1" || rest.length > 0 || (kind !== "areas" && kind !== "companies") || !key) {
     return error(404, "not_found", "このパスはありません");
