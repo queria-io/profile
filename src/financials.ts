@@ -240,16 +240,19 @@ export const findFinancials = async (
   if (rows.length === 0) {
     return { error: { code: "not_found", message: "No financial statements for this company" } };
   }
-  const latest = rows.reduce((a, b) =>
-    (instant(b.disclosed_at, def) ?? 0) > (instant(a.disclosed_at, def) ?? 0) ? b : a,
+  const known = rows.filter(knownAt(t, def)).sort(byPeriod);
+  // The name on the last report made public by as_of, so a later change of name does not show
+  // through. Before the first report, the name on the first one
+  const byTime = [...rows].sort(
+    (a, b) => (instant(a.disclosed_at, def) ?? 0) - (instant(b.disclosed_at, def) ?? 0),
   );
+  const named =
+    byTime.filter((r) => t === null || (instant(r.disclosed_at, def) ?? 0) <= t).at(-1) ??
+    byTime[0];
   return {
-    company: { id, country, name: text(latest[def.nameColumn]) ?? "" },
+    company: { id, country, name: text(named[def.nameColumn]) ?? "" },
     as_of: t === null ? null : local(t, def.offsetMinutes),
-    periods: rows
-      .filter(knownAt(t, def))
-      .sort(byPeriod)
-      .map((r) => period(r, def)),
+    periods: known.map((r) => period(r, def)),
     source: sourceOf(def.dataset, index.version),
   };
 };
