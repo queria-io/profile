@@ -29,4 +29,28 @@
     "BOUNDARY_TILES_FILE": "boundaries-20261027.pmtiles",
   },
   "observability": { "enabled": true, "head_sampling_rate": 1 },
+  // stg (profile-stg.queria.io、Cloudflare Access の内側)。キーの照合は queria-api-keys-stg。
+  // データは本番と同じ data.queria.io の公開データセットを読むだけ。
+  // named env はバインディングを継承しないので全部書き直す。workers.dev は Access を通らないので出さない
+  "env": {
+    "stg": {
+      "name": "queria-profile-stg",
+      "workers_dev": false,
+      "routes": [{ "pattern": "profile-stg.queria.io", "custom_domain": true }],
+      "r2_buckets": [{ "binding": "BOUNDARIES", "bucket_name": "queria-assets" }],
+      "services": [
+        { "binding": "GATEWAY", "service": "queria-data-gateway", "entrypoint": "Internal" },
+        { "binding": "KEYS", "service": "queria-api-keys-stg" },
+      ],
+      "vars": {
+        "DATA_URL": "https://data.queria.io/",
+        "AREA_PROFILE_SOURCE": "datasets/queria/area_profile/",
+        "COMPANY_PROFILE_SOURCE": "datasets/queria/company_profile/",
+        "US_FILINGS_SOURCE": "datasets/queria/us_filings/",
+        "POINT_PROFILE_SOURCE": "datasets/queria/point_profile/",
+        "ELEVATION_SOURCE": "datasets/queria/elevation/",
+        "BOUNDARY_TILES_FILE": "boundaries-20261027.pmtiles",
+      },
+    },
+  },
 }
