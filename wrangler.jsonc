@@ -29,14 +29,14 @@
     "BOUNDARY_TILES_FILE": "boundaries-20261027.pmtiles",
   },
   "observability": { "enabled": true, "head_sampling_rate": 1 },
-  // stg (profile-stg.queria.io、Cloudflare Access の内側)。キーの照合は queria-api-keys-stg。
+  // stg (profile.stg.queria.io、Cloudflare Access の内側)。キーの照合は queria-api-keys-stg。
   // データは本番と同じ data.queria.io の公開データセットを読むだけ。
   // named env はバインディングを継承しないので全部書き直す。workers.dev は Access を通らないので出さない
   "env": {
     "stg": {
       "name": "queria-profile-stg",
       "workers_dev": false,
-      "routes": [{ "pattern": "profile-stg.queria.io", "custom_domain": true }],
+      "routes": [{ "pattern": "profile.stg.queria.io", "custom_domain": true }],
       "r2_buckets": [{ "binding": "BOUNDARIES", "bucket_name": "queria-assets" }],
       "services": [
         { "binding": "GATEWAY", "service": "queria-data-gateway", "entrypoint": "Internal" },
