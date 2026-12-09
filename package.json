@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "deploy": "wrangler deploy",
+    "deploy:stg": "wrangler deploy --env stg",
     "dev": "wrangler dev -c wrangler.self-host.jsonc",
     "self-host": "wrangler deploy -c wrangler.self-host.jsonc",
     "test": "vitest run",

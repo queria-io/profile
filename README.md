@@ -58,6 +58,12 @@ pnpm check       # oxlint + oxfmt --check
 
 本物のデータで API を手元で動かす方法 (`pnpm dev`) と、開発への参加の手順は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
 
+## デプロイ
+
+Cloudflare の Workers Builds が、`production` ブランチへの push で本番（`queria-profile`、https://profile.queria.io）に、`main` への push で stg（`queria-profile-stg`、https://profile.stg.queria.io）にデプロイします。main に入った変更は、main → production の PR を「Create a merge commit」でマージすると本番に出ます。
+
+stg は Cloudflare Access の内側にあり、API キーを stg の Queria で照合します。データは本番と同じ data.queria.io の公開データセットを読みます。手でデプロイするときは `pnpm run deploy`（本番）か `pnpm run deploy:stg`（stg）を実行します。
+
 ## 地点の索引 (`queria/point_profile`)
 
 このリポジトリの直下が、`/v1/points` が読む索引のデータセットです。Queria の公開データセット (nlftp・reinfolib) を dbt で読み、区域を 3 次メッシュで切り分けて並べます。毎月 `.github/workflows/sync.yml` が作り直します。
