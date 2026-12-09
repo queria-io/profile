@@ -7,11 +7,11 @@
 
 | パス | キー | 中身 (データセット) |
 | --- | --- | --- |
-| `GET /v1/areas/{code}` | 市区町村コード (5 桁)・全国地方公共団体コード (6 桁)・小地域コード (9 桁・11 桁) | `queria/area_profile` の `profile.city` か `profile.small_area` の 1 行 |
+| `GET /v1/areas/{code}` | 市区町村コード (5 桁)・全国地方公共団体コード (6 桁)・小地域コード (9 桁・11 桁) | `queria/area_profile` の `profile.indicators_by_city` か `profile.indicators_by_small_area` の 1 行 |
 | `POST /v1/areas/batch` | 上と同じコードを 100 件まで | 同じ形の配列 |
-| `GET /v1/companies/{corporate_number}` | 法人番号 (13 桁) | `queria/company_profile` の `profile.company` の 1 行 |
+| `GET /v1/companies/{corporate_number}` | 法人番号 (13 桁) | `queria/company_profile` の `profile.companies` の 1 行 |
 | `POST /v1/companies/batch` | 法人番号を 100 件まで | 同じ形の配列 |
-| `GET /v1/companies/{id}/financials?country=&as_of=` | 会社の ID (`country` が JP なら法人番号、US なら CIK) と時点 | JP は `queria/company_profile` の `profile.financials`、US は `queria/us_filings` の `main.company_financial_history` の、時点で公表済みだった行 |
+| `GET /v1/companies/{id}/financials?country=&as_of=` | 会社の ID (`country` が JP なら法人番号、US なら CIK) と時点 | JP は `queria/company_profile` の `profile.financials`、US は `queria/us_filings` の `filings.company_financial_history` の、時点で公表済みだった行 |
 | `GET /v1/points?lat=&lng=` | 緯度・経度 | `queria/point_profile` の、点を含む区域・メッシュの行 |
 | `POST /v1/points/batch` | 緯度・経度を 20 件まで | 同じ形の配列 |
 
@@ -35,8 +35,8 @@
     "parent_code": null
   },
   "indicators": {
-    "census_population": { "value": 268832, "as_of": "2025", "source": "e_stat.census.census_municipality_2025" },
-    "fiscal_capacity_index": { "value": 1.1, "as_of": "2024", "source": "e_stat.local_finance.fiscal_capacity" }
+    "census_population": { "value": 268832, "as_of": "2025", "source": "e_stat.census.population_and_households_by_city_2025" },
+    "fiscal_capacity_index": { "value": 1.1, "as_of": "2024", "source": "e_stat.local_finance.fiscal_capacity_by_city_annual" }
   },
   "source": {
     "dataset": "queria/area_profile",
@@ -63,7 +63,7 @@
   "point": { "lat": 35.679165, "lng": 139.831455 },
   "use_district": {
     "value": { "use_district": "準工業地域", "use_district_code": 11, "floor_area_ratio": 200, "building_coverage_ratio": 60 },
-    "covered": true, "as_of": "2025", "source": "reinfolib.urban_planning.mart_use_districts"
+    "covered": true, "as_of": "2025", "source": "reinfolib.urban_planning.use_districts"
   },
   "inundation": {
     "flood": {
@@ -74,16 +74,16 @@
           { "river_name": "旧中川", "depth_label": "0.5m以上3m未満", "depth_min_m": 0.5, "depth_max_m": 3 }
         ]
       },
-      "covered": true, "as_of": "2025", "source": "nlftp.hazard.flood_inundation"
+      "covered": true, "as_of": "2025", "source": "nlftp.hazard.flood_inundation_areas"
     },
-    "pluvial_flood": { "value": null, "covered": false, "as_of": null, "source": "nlftp.hazard.pluvial_flood_inundation" },
-    "storm_surge": { "value": { "depth_label": "5m以上10m未満", "depth_min_m": 5, "depth_max_m": 10 }, "covered": true, "as_of": "2023", "source": "nlftp.hazard.storm_surge_inundation" },
-    "tsunami": { "value": null, "covered": false, "as_of": null, "source": "nlftp.hazard.tsunami_inundation" }
+    "pluvial_flood": { "value": null, "covered": false, "as_of": null, "source": "nlftp.hazard.pluvial_flood_inundation_areas" },
+    "storm_surge": { "value": { "depth_label": "5m以上10m未満", "depth_min_m": 5, "depth_max_m": 10 }, "covered": true, "as_of": "2023", "source": "nlftp.hazard.storm_surge_inundation_areas" },
+    "tsunami": { "value": null, "covered": false, "as_of": null, "source": "nlftp.hazard.tsunami_inundation_areas" }
   },
-  "landslide": { "value": [], "covered": true, "as_of": "2025", "source": "nlftp.hazard.landslide_hazard_area" },
+  "landslide": { "value": [], "covered": true, "as_of": "2025", "source": "nlftp.hazard.landslide_hazard_areas" },
   "liquefaction": {
     "value": { "mesh_code": "5339461644", "landform": "埋立地", "liquefaction_level": 5, "liquefaction_note": "液状化しやすい" },
-    "covered": true, "as_of": null, "source": "reinfolib.disaster.mart_liquefaction_tendency"
+    "covered": true, "as_of": null, "source": "reinfolib.disaster.liquefaction_tendency_by_mesh_250m"
   },
   "elevation": { "value": { "elevation_m": -1.61 }, "covered": true, "as_of": null, "source": "elevation.main.tiles" },
   "source": { "dataset": "queria/point_profile", "version": "…", "attribution": ["出典：「国土数値情報（…）」（国土交通省）、…を Queria が加工して作成"] }
@@ -97,7 +97,7 @@
 - 土砂災害は警戒区域と特別警戒区域が重なるので、点を含む区域を全部返す
 - `as_of` は元のデータの年度。点を含む区域があればその行の年度、区域の外なら `coverage` の表の、その地域のデータの年度を返す。区域の外という結果も、その年度のデータで判定したものだから
   - 用途地域は令和 7 年度の都市計画決定 GIS データで 2025。洪水 (A31a) と土砂災害 (A33) は国土数値情報の 2025 年度版で 2025。内水 (A51)・高潮 (A49)・津波 (A40) は地域ごとに整備年度が違うので、元のテーブルの `data_year` (区域の外なら地域ごとの最新)
-  - 液状化は null。元のテーブル (`reinfolib.disaster.mart_liquefaction_tendency`) に時点の列が無く、説明にも作成・公開の時点が書かれていないため。元のデータセットに時点が入ったら `coverage` と同じく列で持つ
+  - 液状化は null。元のテーブル (`reinfolib.disaster.liquefaction_tendency_by_mesh_250m`) に時点の列が無く、説明にも作成・公開の時点が書かれていないため。元のデータセットに時点が入ったら `coverage` と同じく列で持つ
   - 洪水の区域の外は null。洪水は地域で収録を数えられず (`covered` が null)、区域の外と判定できないため
 - 範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えない (元のテーブルの説明と同じ)。仕様書の全体の説明と `/v1/points`・`/v1/points/batch` の説明に書く。応答には注記の項目を置かない。毎回同じ文を返すだけで、表示する側が載せるのは出典 (`source.attribution`) と同じく仕様書の案内に従うため
 - 標高は `queria/elevation` (国土地理院の標高タイル DEM10B を PMTiles にしたもの、ズーム 14 の約 10m の画素) の、点を含む画素の値をそのまま返す。周りの画素から補間しない。浸水の説明に使う値で、補間すると元のデータに無い値になるため
@@ -144,8 +144,8 @@
 ```
 
 - 元は国ごとの表。どちらも 1 書類 1 行で、`disclosed_at` (書類の公表日時) と `superseded_at` (同じ決算期の次の書類の公表日時) を持ち、ID の下 3 桁 (`shard`) ごとのファイルに分けてある
-  - JP: `company_profile.profile.financials` (`edinet.main.mart_company_financial_history` を法人番号で分けたもの)。時刻は EDINET の提出日時で、タイムゾーンの無い日本時間
-  - US: `us_filings.main.company_financial_history`。ID は CIK (表では 10 桁に 0 で埋めたもの。パスでは先頭の 0 を省ける)。時刻は SEC の受付日時で、UTC
+  - JP: `company_profile.profile.financials` (`edinet.filings.company_financial_history` を法人番号で分けたもの)。時刻は EDINET の提出日時で、タイムゾーンの無い日本時間
+  - US: `us_filings.filings.company_financial_history`。ID は CIK (表では 10 桁に 0 で埋めたもの。パスでは先頭の 0 を省ける)。時刻は SEC の受付日時で、UTC
 - 項目 (`values`) のキーは国によらず同じにし、その国の表に無い項目 (US の経常利益・BPS・従業員数など) は null。通貨は期ごとに `currency` (US は書類ごとに通貨が違う)
 - ある時点 t に公表済みだった行は `disclosed_at <= t` かつ (`superseded_at` が null か `> t`)。`as_of` を省くと `superseded_at` が null の行 (各決算期の最新)。API は行を選ぶだけで、値を計算しない
 - 会社の ID の種類は国で決まるので、`country` (ISO 3166-1 の 2 文字、既定 JP) で分ける。ID の桁数で見分けると、国を足したときに重なる (英国の会社番号と米国の CIK はどちらも数字)。パスは国で分けない
@@ -166,9 +166,9 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 
 | テーブル | ファイルの分け方 | 行グループ | 1 ファイルの行数 |
 | --- | --- | --- | --- |
-| `area_profile.profile.small_area` | 都道府県コード (`prefecture_code=08/`) | 1,024 行 | 約 4,700 |
-| `area_profile.profile.city` | 分けない | 既定 | 約 1,900 (丸ごと読む) |
-| `company_profile.profile.company` | 法人番号の下 3 桁 (`shard=123/`) | 2,048 行 | 約 5,000 |
+| `area_profile.profile.indicators_by_small_area` | 都道府県コード (`prefecture_code=08/`) | 1,024 行 | 約 4,700 |
+| `area_profile.profile.indicators_by_city` | 分けない | 既定 | 約 1,900 (丸ごと読む) |
+| `company_profile.profile.companies` | 法人番号の下 3 桁 (`shard=123/`) | 2,048 行 | 約 5,000 |
 | `company_profile.profile.financials` | 法人番号の下 3 桁 (`shard=123/`) | 2,048 行 | 数十 (丸ごと読む) |
 
 - 表はまるごと作り直す。削除ファイルと列の改名は fdl-js が読むので正しい行を返すが、削除ファイルがあると読む回数が増える

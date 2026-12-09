@@ -55,7 +55,7 @@ describe("地点", () => {
       value: { use_district: "商業地域" },
       covered: true,
       as_of: "2025",
-      source: "reinfolib.urban_planning.mart_use_districts",
+      source: "reinfolib.urban_planning.use_districts",
     });
     // 洪水は河川ごとに作られていて、収録を地域で判定できない
     expect(body.inundation.flood).toMatchObject({ value: null, covered: null, as_of: null });
@@ -73,7 +73,7 @@ describe("地点", () => {
     expect(body.inundation.storm_surge).toMatchObject({
       value: { depth_label: "5m以上10m未満", depth_min_m: 5, depth_max_m: 10 },
       covered: true,
-      source: "nlftp.hazard.storm_surge_inundation",
+      source: "nlftp.hazard.storm_surge_inundation_areas",
     });
     expect(body.inundation.flood).toMatchObject({
       value: {

@@ -1,7 +1,7 @@
 $schema: https://tabledoc.queria.io/schemas/table/v1.json
 title: 土砂災害警戒区域（メッシュ別）
 description: |-
-  土砂災害警戒区域・特別警戒区域の多角形を 3 次メッシュで切り分けた表です。元は nlftp の hazard.landslide_hazard_area（A33）です。
+  土砂災害警戒区域・特別警戒区域の多角形を 3 次メッシュで切り分けた表です。元は nlftp の hazard.landslide_hazard_areas（A33）です。
 
   - 警戒区域と特別警戒区域は同じ場所に重なります
   - 提供元がオープンデータとした都道府県だけです。収録している都道府県は coverage の layer が landslide の行です

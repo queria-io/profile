@@ -8,4 +8,4 @@ SELECT
   is_designated,
   zone_name,
   geometry
-FROM nlftp.hazard.landslide_hazard_area
+FROM nlftp.hazard.landslide_hazard_areas

@@ -25,7 +25,7 @@ PUBLIC = "ducklake:https://data.queria.io/datasets/queria/{}/ducklake.duckdb"
 CITY_CODES = ["08220", "14100", "14101", "13100", "13101"]
 SMALL_AREA = "key_code LIKE '08220%' OR key_code LIKE '13101%'"
 # 下 3 桁が 771 の法人 (トヨタ自動車を含む 1 つの shard)
-COMPANIES = "corporate_number LIKE '%771'"
+COMPANIES = "legal_entity_number LIKE '%771'"
 # 下 3 桁が 193 の米国企業 (2009 年度を訂正した Apple を含む 1 つの shard)
 US_COMPANIES = "cik LIKE '%193'"
 
@@ -53,13 +53,13 @@ def write(sql: str, path: str, partition: str | None = None) -> list[str]:
 area = {
     "version": "fixture",
     "tables": {
-        "profile.city": write(
-            f"SELECT * FROM ap.profile.city WHERE city_code IN ({', '.join(repr(c) for c in CITY_CODES)}) ORDER BY city_code",
-            "area/city.parquet",
+        "profile.indicators_by_city": write(
+            f"SELECT * FROM ap.profile.indicators_by_city WHERE city_code IN ({', '.join(repr(c) for c in CITY_CODES)}) ORDER BY city_code",
+            "area/indicators_by_city.parquet",
         ),
-        "profile.small_area": write(
-            f"SELECT * FROM ap.profile.small_area WHERE {SMALL_AREA} ORDER BY key_code",
-            "area/small_area",
+        "profile.indicators_by_small_area": write(
+            f"SELECT * FROM ap.profile.indicators_by_small_area WHERE {SMALL_AREA} ORDER BY key_code",
+            "area/indicators_by_small_area",
             "prefecture_code",
         ),
     },
@@ -67,13 +67,13 @@ area = {
 company = {
     "version": "fixture",
     "tables": {
-        "profile.company": write(
-            f"SELECT * FROM cp.profile.company WHERE {COMPANIES} ORDER BY corporate_number",
-            "company/company",
+        "profile.companies": write(
+            f"SELECT * FROM cp.profile.companies WHERE {COMPANIES} ORDER BY legal_entity_number",
+            "company/companies",
             "shard",
         ),
         "profile.financials": write(
-            f"SELECT * FROM cp.profile.financials WHERE {COMPANIES} ORDER BY corporate_number, period_end, disclosed_at, doc_id",
+            f"SELECT * FROM cp.profile.financials WHERE {COMPANIES} ORDER BY legal_entity_number, period_end, disclosed_at, document_id",
             "company/financials",
             "shard",
         ),
@@ -82,8 +82,8 @@ company = {
 us_filings = {
     "version": "fixture",
     "tables": {
-        "main.company_financial_history": write(
-            f"SELECT * FROM us.main.company_financial_history WHERE {US_COMPANIES} ORDER BY cik, period_end, disclosed_at",
+        "filings.company_financial_history": write(
+            f"SELECT * FROM us.filings.company_financial_history WHERE {US_COMPANIES} ORDER BY cik, period_end, disclosed_at",
             "us/company_financial_history",
             "shard",
         ),
