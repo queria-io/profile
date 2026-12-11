@@ -6,4 +6,4 @@ SELECT
   floor_area_ratio,
   building_coverage_ratio,
   geom AS geometry
-FROM reinfolib.urban_planning.mart_use_districts
+FROM reinfolib.urban_planning.use_districts

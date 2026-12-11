@@ -39,15 +39,15 @@ def within(geometry: str) -> str:
 
 # 元の表を範囲で絞る条件。洪水は行が多いので、外接矩形の列で先に絞る
 FILTERS = {
-    "nlftp.hazard.flood_inundation": " OR ".join(
+    "nlftp.hazard.flood_inundation_areas": " OR ".join(
         f"(xmax >= {w} AND xmin <= {e} AND ymax >= {s} AND ymin <= {n})" for w, s, e, n in BOXES
     ),
-    "nlftp.hazard.pluvial_flood_inundation": within("geometry"),
-    "nlftp.hazard.storm_surge_inundation": within("geometry"),
-    "nlftp.hazard.tsunami_inundation": within("geometry"),
-    "reinfolib.urban_planning.mart_use_districts": within("geom"),
-    "reinfolib.disaster.mart_liquefaction_tendency": within("geom"),
-    "nlftp.hazard.landslide_hazard_area": within("geometry"),
+    "nlftp.hazard.pluvial_flood_inundation_areas": within("geometry"),
+    "nlftp.hazard.storm_surge_inundation_areas": within("geometry"),
+    "nlftp.hazard.tsunami_inundation_areas": within("geometry"),
+    "reinfolib.urban_planning.use_districts": within("geom"),
+    "reinfolib.disaster.liquefaction_tendency_by_mesh_250m": within("geom"),
+    "nlftp.hazard.landslide_hazard_areas": within("geometry"),
 }
 
 con = duckdb.connect()

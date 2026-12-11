@@ -36,13 +36,13 @@ type Row = Record<string, unknown>;
 export type Item<T> = { value: T; covered: boolean | null; as_of: string | null; source: string };
 
 const SOURCES = {
-  use_district: "reinfolib.urban_planning.mart_use_districts",
-  flood: "nlftp.hazard.flood_inundation",
-  pluvial_flood: "nlftp.hazard.pluvial_flood_inundation",
-  storm_surge: "nlftp.hazard.storm_surge_inundation",
-  tsunami: "nlftp.hazard.tsunami_inundation",
-  landslide: "nlftp.hazard.landslide_hazard_area",
-  liquefaction: "reinfolib.disaster.mart_liquefaction_tendency",
+  use_district: "reinfolib.urban_planning.use_districts",
+  flood: "nlftp.hazard.flood_inundation_areas",
+  pluvial_flood: "nlftp.hazard.pluvial_flood_inundation_areas",
+  storm_surge: "nlftp.hazard.storm_surge_inundation_areas",
+  tsunami: "nlftp.hazard.tsunami_inundation_areas",
+  landslide: "nlftp.hazard.landslide_hazard_areas",
+  liquefaction: "reinfolib.disaster.liquefaction_tendency_by_mesh_250m",
   elevation: "elevation.main.tiles",
 } as const;
 
