@@ -2,8 +2,17 @@
 
 /** 時点。列の名前 ({ column }) ならその行の値、文字列ならその値、null は時点を決められない値 */
 type AsOf = string | { column: string } | null;
-/** percentile: データセットに <name>_pct_national・_pct_prefecture・_pct_city の列がある指標 */
-export type Indicator = { name: string; source: string; as_of: AsOf; percentile?: true };
+/**
+ * name は応答のキー。データセットの列の名前が違うときは column に書く。
+ * percentile: データセットに <列>_pct_national・_pct_prefecture・_pct_city の列がある指標
+ */
+export type Indicator = {
+  name: string;
+  column?: string;
+  source: string;
+  as_of: AsOf;
+  percentile?: true;
+};
 
 /** 全国・都道府県・市区町村の中のパーセンタイル (値がこの地域より小さい地域の割合、0〜100) */
 export type Percentile = {
@@ -21,10 +30,10 @@ export type Value = {
 
 export const PERCENTILE_SCOPES = ["national", "prefecture", "city"] as const;
 
-const CENSUS_2025 = "e_stat.census.census_municipality_2025";
-const CENSUS_2025_AGE = "e_stat.census.census_municipality_age_2025";
-const CENSUS_2020_SMALL = "e_stat.census.census_small_area_age";
-const SMALL_AREA = "e_stat.boundary.small_area";
+const CENSUS_2025 = "e_stat.census.population_and_households_by_city_2025";
+const CENSUS_2025_AGE = "e_stat.census.population_by_age_and_city_2025";
+const CENSUS_2020_SMALL = "e_stat.census.population_by_age_and_small_area";
+const SMALL_AREA = "e_stat.boundary.small_area_boundaries";
 const PLACES = "overturemaps.places.place";
 
 const each = (source: string, as_of: AsOf, names: string[]): Indicator[] =>
@@ -39,7 +48,7 @@ const FACILITIES = [
   "education_count",
 ];
 
-/** area_profile.profile.city の列 */
+/** area_profile.profile.indicators_by_city の列 */
 export const CITY: Indicator[] = [
   ...each(CENSUS_2025, "2025", [
     "area_km2",
@@ -56,35 +65,38 @@ export const CITY: Indicator[] = [
     "census_population_75_over",
     "census_aged_65_over_rate",
   ]),
-  ...each("e_stat.resident_registry.population", { column: "registry_date" }, [
+  ...each("e_stat.resident_registry.population_by_city_annual", { column: "registry_date" }, [
     "registry_population",
     "registry_households",
   ]),
-  ...each("e_stat.census.census_municipality_daytime_population", "2020", [
+  ...each("e_stat.census.daytime_population_by_city", "2020", [
     "daytime_population",
     "daytime_population_ratio",
   ]),
-  ...each("ipss.regional_projection.population", "2050", [
+  ...each("ipss.regional_projection.population_by_city", "2050", [
     "projected_population_2050",
     "projected_change_rate_2050",
   ]),
-  ...each("e_stat.migration.municipality_migration", { column: "net_migration_year" }, [
+  ...each("e_stat.migration.movers_by_city_annual", { column: "net_migration_year" }, [
     "net_migration",
   ]),
-  ...each("e_stat.vital_statistics.vital_events", { column: "vital_statistics_year" }, [
-    "births",
-    "deaths",
-  ]),
-  ...each("e_stat.local_finance.fiscal_capacity", { column: "fiscal_year" }, [
+  ...each(
+    "e_stat.vital_statistics.vital_events_by_city_annual",
+    { column: "vital_statistics_year" },
+    ["births", "deaths"],
+  ),
+  ...each("e_stat.local_finance.fiscal_capacity_by_city_annual", { column: "fiscal_year" }, [
     "fiscal_capacity_index",
   ]),
-  ...each("e_stat.economic_census.establishment_industry", "2021", ["establishments", "employees"]),
-  ...each("e_stat.medical_facility.municipality_facility", { column: "medical_facility_year" }, [
-    "hospitals",
-    "hospital_beds",
-    "general_clinics",
-    "dental_clinics",
+  ...each("e_stat.economic_census.establishments_by_industry_and_city", "2021", [
+    "establishments",
+    "employees",
   ]),
+  ...each(
+    "e_stat.medical_facility.medical_facilities_by_city_annual",
+    { column: "medical_facility_year" },
+    ["hospitals", "hospital_beds", "general_clinics", "dental_clinics"],
+  ),
   ...each(PLACES, null, FACILITIES),
 ];
 
@@ -92,7 +104,7 @@ export const CITY: Indicator[] = [
 const withPercentile = (defs: Indicator[], names: string[]): Indicator[] =>
   defs.map((d) => (names.includes(d.name) ? { ...d, percentile: true } : d));
 
-/** area_profile.profile.small_area の列 */
+/** area_profile.profile.indicators_by_small_area の列 */
 export const SMALL: Indicator[] = withPercentile(
   [
     ...each(SMALL_AREA, "2020", [
@@ -109,19 +121,25 @@ export const SMALL: Indicator[] = withPercentile(
       "census_aged_65_over_rate",
     ]),
     ...each(PLACES, null, FACILITIES),
-    ...each("nlftp.railway.station_passenger", null, [
+    ...each("nlftp.railway.passengers_by_station_annual", null, [
       "nearest_station_name",
       "nearest_station_distance_m",
     ]),
-    ...each("nlftp.railway.station_passenger", { column: "station_passenger_year" }, [
+    ...each("nlftp.railway.passengers_by_station_annual", { column: "station_passenger_year" }, [
       "nearest_station_passenger_count",
     ]),
-    ...each("area_stats.land_price.small_area", { column: "residential_price_year" }, [
-      "residential_price_median",
-    ]),
-    ...each("area_stats.land_price.small_area", { column: "commercial_price_year" }, [
-      "commercial_price_median",
-    ]),
+    {
+      name: "residential_price_median",
+      column: "residential_price_median_yen_per_m2",
+      source: "area_stats.land_price.price_by_small_area_annual",
+      as_of: { column: "residential_price_year" },
+    },
+    {
+      name: "commercial_price_median",
+      column: "commercial_price_median_yen_per_m2",
+      source: "area_stats.land_price.price_by_small_area_annual",
+      as_of: { column: "commercial_price_year" },
+    },
   ],
   [
     "census_population",
@@ -135,7 +153,7 @@ export const SMALL: Indicator[] = withPercentile(
 );
 
 /**
- * company_profile.profile.company の列。出典と時点は行の列 (<名前>_source・<名前>_as_of など) にあり、
+ * company_profile.profile.companies の列。出典と時点は行の列 (<名前>_source・<名前>_as_of など) にあり、
  * source は行の値が無いときの既定
  */
 export const COMPANY: (Indicator & { source_column: string })[] = [
@@ -156,7 +174,7 @@ export const COMPANY: (Indicator & { source_column: string })[] = [
   ["procurement_total_amount", "procurement_source", "procurement_as_of"],
 ].map(([name, source_column, as_of]) => ({
   name,
-  source: "company_profile.profile.company",
+  source: "company_profile.profile.companies",
   source_column,
   as_of: { column: as_of },
 }));
@@ -188,10 +206,10 @@ const percentileColumns = (name: string) =>
 
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
-const percentileOf = (name: string, row: Record<string, unknown>): Percentile => ({
-  national: num(row[`${name}_pct_national`]),
-  prefecture: num(row[`${name}_pct_prefecture`]),
-  city: num(row[`${name}_pct_city`]),
+const percentileOf = (column: string, row: Record<string, unknown>): Percentile => ({
+  national: num(row[`${column}_pct_national`]),
+  prefecture: num(row[`${column}_pct_prefecture`]),
+  city: num(row[`${column}_pct_city`]),
 });
 
 const asOfOf = (as_of: AsOf, row: Record<string, unknown>): string | null =>
@@ -206,10 +224,10 @@ export const indicators = (
     defs.map((d) => [
       d.name,
       {
-        value: plain(row[d.name] ?? null),
+        value: plain(row[d.column ?? d.name] ?? null),
         as_of: asOfOf(d.as_of, row),
         source: (d.source_column ? text(row[d.source_column]) : null) ?? d.source,
-        ...(d.percentile && { percentile: percentileOf(d.name, row) }),
+        ...(d.percentile && { percentile: percentileOf(d.column ?? d.name, row) }),
       },
     ]),
   );
@@ -222,10 +240,10 @@ export const columnsOf = (
   ...new Set([
     ...keys,
     ...defs.flatMap((d) => [
-      d.name,
+      d.column ?? d.name,
       ...(d.as_of && typeof d.as_of === "object" ? [d.as_of.column] : []),
       ...(d.source_column ? [d.source_column] : []),
-      ...(d.percentile ? percentileColumns(d.name) : []),
+      ...(d.percentile ? percentileColumns(d.column ?? d.name) : []),
     ]),
   ]),
 ];

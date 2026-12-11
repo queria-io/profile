@@ -146,7 +146,7 @@ export const openapi = {
       get: {
         summary: "法人の財務 (ある時点で公表済みだった決算)",
         description:
-          "年次の開示書類 (日本は有価証券報告書と訂正有価証券報告書、米国は 10-K・20-F・40-F とその訂正) の財務の値を決算期ごとに返します。as_of を渡すと、その時点で公表済みだった書類の値を返し、後の訂正を混ぜません。手元の時系列と組み合わせるときに、その時点では知り得なかった値を使わずに済みます。値はデータセットの行のままです (JP は company_profile.profile.financials、US は us_filings.main.company_financial_history)。その国の表に無い項目は null",
+          "年次の開示書類 (日本は有価証券報告書と訂正有価証券報告書、米国は 10-K・20-F・40-F とその訂正) の財務の値を決算期ごとに返します。as_of を渡すと、その時点で公表済みだった書類の値を返し、後の訂正を混ぜません。手元の時系列と組み合わせるときに、その時点では知り得なかった値を使わずに済みます。値はデータセットの行のままです (JP は company_profile.profile.financials、US は us_filings.filings.company_financial_history)。その国の表に無い項目は null",
         parameters: [
           pathParam(
             "id",

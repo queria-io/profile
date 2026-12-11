@@ -1,7 +1,7 @@
 $schema: https://tabledoc.queria.io/schemas/table/v1.json
 title: 用途地域（メッシュ別）
 description: |-
-  用途地域の多角形を 3 次メッシュで切り分けた表です。元は reinfolib の urban_planning.mart_use_districts（令和7年度の都市計画決定GISデータ）です。
+  用途地域の多角形を 3 次メッシュで切り分けた表です。元は reinfolib の urban_planning.use_districts（令和7年度の都市計画決定GISデータ）です。
 
   - 地方公共団体が GIS データを出していない区域は含みません。収録している市区町村は coverage の layer が use_district の行です
   - 用途地域の外（市街化調整区域・都市計画区域外など）には行がありません

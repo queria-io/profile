@@ -20,20 +20,20 @@ WITH zones AS (
     CASE depth_rank WHEN 1 THEN 0.5 WHEN 2 THEN 3.0 WHEN 3 THEN 5.0 WHEN 4 THEN 10.0 WHEN 5 THEN 20.0 WHEN 6 THEN NULL END AS depth_max_m,
     '2025' AS as_of,
     geometry
-  FROM nlftp.hazard.flood_inundation
+  FROM nlftp.hazard.flood_inundation_areas
   -- 帯にかかる区域だけを切る。外接矩形の列で先に絞る
   WHERE ymax >= {{ lo }} / 1.5 AND ymin < {{ hi }} / 1.5
   UNION ALL
   SELECT 'pluvial_flood', NULL, depth_label, depth_min_m, depth_max_m, data_year::VARCHAR, geometry
-  FROM nlftp.hazard.pluvial_flood_inundation
+  FROM nlftp.hazard.pluvial_flood_inundation_areas
   WHERE ST_YMax(geometry) >= {{ lo }} / 1.5 AND ST_YMin(geometry) < {{ hi }} / 1.5
   UNION ALL
   SELECT 'storm_surge', NULL, depth_label, depth_min_m, depth_max_m, data_year::VARCHAR, geometry
-  FROM nlftp.hazard.storm_surge_inundation
+  FROM nlftp.hazard.storm_surge_inundation_areas
   WHERE ST_YMax(geometry) >= {{ lo }} / 1.5 AND ST_YMin(geometry) < {{ hi }} / 1.5
   UNION ALL
   SELECT 'tsunami', NULL, depth_label, depth_min_m, depth_max_m, data_year::VARCHAR, geometry
-  FROM nlftp.hazard.tsunami_inundation
+  FROM nlftp.hazard.tsunami_inundation_areas
   WHERE ST_YMax(geometry) >= {{ lo }} / 1.5 AND ST_YMin(geometry) < {{ hi }} / 1.5
 ),
 {{ clip_to_mesh('zones', ['hazard', 'river_name', 'depth_label', 'depth_min_m', 'depth_max_m', 'as_of']) }}

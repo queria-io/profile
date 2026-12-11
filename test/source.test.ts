@@ -10,7 +10,7 @@ import { filesOf, loadIndex, storeAt } from "../src/source";
 // _tabledoc は説明を直すたびに削除ファイルができるが、読まないテーブルなので一覧の読み込みを止めない
 const ROOT = "repo/";
 const ID = "01a21528-e027-797d-8275-97ae1edd1729";
-const city = files["area/city.parquet"];
+const city = files["area/indicators_by_city.parquet"];
 
 beforeAll(async () => {
   const put = (key: string, body: string | ArrayBuffer) => env.DATA.put(ROOT + key, body);
@@ -22,9 +22,11 @@ beforeAll(async () => {
       `versions/${ID}/tables.json`,
       JSON.stringify({
         tables: {
-          "profile.city": {
+          "profile.indicators_by_city": {
             // 列の定義を書かないと、fdl-js は列を名前で探す (テストの Parquet は field_id を持たない)
-            files: [{ path: "profile/city/a.parquet", rows: 3, bytes: city.byteLength }],
+            files: [
+              { path: "profile/indicators_by_city/a.parquet", rows: 3, bytes: city.byteLength },
+            ],
           },
           "_tabledoc.columns": {
             files: [
@@ -40,7 +42,7 @@ beforeAll(async () => {
         },
       }),
     ),
-    put("tables/profile/city/a.parquet", city),
+    put("tables/profile/indicators_by_city/a.parquet", city),
   ]);
 });
 
@@ -48,17 +50,17 @@ describe("FDL のリポジトリ", () => {
   it("refs/heads/main が指すバージョンの tables.json からテーブルのファイルを引いて読む", async () => {
     const index = await loadIndex(storeAt(env), ROOT);
     expect(index.version).toBe(ID);
-    const [ref] = filesOf(index, "profile.city");
+    const [ref] = filesOf(index, "profile.indicators_by_city");
     const log = { reads: 0, bytes: 0 };
     const rows = await findRows(
       index,
       ref,
       "city_code",
       ["08220"],
-      ["city_code", "city_name"],
+      ["city_code", "city_and_county"],
       log,
     );
-    expect(rows).toEqual([{ city_code: "08220", city_name: "つくば市" }]);
+    expect(rows).toEqual([{ city_code: "08220", city_and_county: "つくば市" }]);
     expect(log.reads).toBeGreaterThan(0);
   });
 });
