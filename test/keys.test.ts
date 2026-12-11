@@ -25,7 +25,7 @@ describe("API キー", () => {
     );
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: { code: "key_suspended", message: "no" } });
-    expect(seen).toEqual([{ api: "profile", key: "qa_x", origin: null, ip: null }]);
+    expect(seen).toEqual([{ api: "profile", key: "qa_x", origin: null, referer: null, ip: null }]);
   });
 
   it("照合の Worker が失敗したら、JSON の 500 で返す", async () => {
