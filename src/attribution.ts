@@ -2,7 +2,7 @@
 // 元のデータの利用規約は出典の表示と、加工したときはその旨の記載を求めるので、結果を公開するときは attribution を一緒に表示してもらう。
 // 文言は各データセットの tabledoc.yml の説明にある出典と同じにする
 
-export type Source = { dataset: string; version: string; attribution: string[] };
+export type Source = { dataset: string; version: string; attribution: string };
 
 const ATTRIBUTION = {
   "queria/area_profile": [
@@ -25,5 +25,5 @@ const ATTRIBUTION = {
 export const sourceOf = (dataset: keyof typeof ATTRIBUTION, version: string): Source => ({
   dataset,
   version,
-  attribution: [...ATTRIBUTION[dataset]],
+  attribution: ATTRIBUTION[dataset].join(" / "),
 });

@@ -9,10 +9,10 @@
 | --- | --- | --- |
 | `GET /v1/areas/{code}` | 市区町村コード (5 桁)・全国地方公共団体コード (6 桁)・小地域コード (9 桁・11 桁) | `queria/area_profile` の `profile.indicators_by_city` か `profile.indicators_by_small_area` の 1 行 |
 | `POST /v1/areas/batch` | 上と同じコードを 100 件まで | 同じ形の配列 |
-| `GET /v1/companies/{corporate_number}` | 法人番号 (13 桁) | `queria/company_profile` の `profile.companies` の 1 行 |
+| `GET /v1/companies/{legal_entity_number}` | 法人番号 (13 桁) | `queria/company_profile` の `profile.companies` の 1 行 |
 | `POST /v1/companies/batch` | 法人番号を 100 件まで | 同じ形の配列 |
 | `GET /v1/companies/{id}/financials?country=&as_of=` | 会社の ID (`country` が JP なら法人番号、US なら CIK) と時点 | JP は `queria/company_profile` の `profile.financials`、US は `queria/us_filings` の `filings.company_financial_history` の、時点で公表済みだった行 |
-| `GET /v1/points?lat=&lng=` | 緯度・経度 | `queria/point_profile` の、点を含む区域・メッシュの行 |
+| `GET /v1/points?latitude=&longitude=` | 緯度・経度 | `queria/point_profile` の、点を含む区域・メッシュの行 |
 | `POST /v1/points/batch` | 緯度・経度を 20 件まで | 同じ形の配列 |
 
 - 返すのはデータセットの 1 行だけ。API で値を計算しない。指標を増やすときはデータセットに列を足す
@@ -30,7 +30,7 @@
     "code": "08220",
     "level": "city",
     "name": "つくば市",
-    "lg_code": "082201",
+    "local_government_code": "082201",
     "prefecture_code": "08",
     "parent_code": null
   },
@@ -41,7 +41,7 @@
   "source": {
     "dataset": "queria/area_profile",
     "version": "01a1c830-…",
-    "attribution": ["出典：「国勢調査」（総務省統計局、令和2年・令和7年）、…を Queria が加工して作成"]
+    "attribution": "出典：「国勢調査」（総務省統計局、令和2年・令和7年）、…を Queria が加工して作成"
   }
 }
 ```
@@ -49,7 +49,7 @@
 - 値ごとに `as_of` (時点) と `source` (元のテーブル) を付ける。統計ごとに時点が違い、並べただけでは比べ間違えるため
   - `as_of` は、データセットに時点の列 (`fiscal_year` など) があればその値、無ければ列の説明に書いた時点 (Worker の対応表)
   - `source` は Queria のテーブル名 (`<dataset>.<schema>.<table>`)。利用者は同じテーブルを SQL で引いて確かめられる
-- 応答の頂上の `source` は、ジオコーダー・法人名寄せ・場所の検索と同じ `{dataset, version, attribution}` の形にする。`dataset` は読んだデータセット (所有者/名前)、`version` は読んだ FDL のバージョンで、同じバージョンを指定して SQL で再現できる。`attribution` は元のデータの出典の表示で、結果を公開するときは一緒に表示してもらう (文言はデータセットの tabledoc.yml の出典と同じ、`src/attribution.ts`)
+- 応答の頂上の `source` は、ジオコーダー・法人名寄せ・場所の検索と同じ `{dataset, version, attribution}` の形にする。`dataset` は読んだデータセット (所有者/名前)、`version` は読んだ FDL のバージョンで、同じバージョンを指定して SQL で再現できる。`attribution` は元のデータの出典の表示 (複数は「 / 」でつないだ 1 つの文字列) で、結果を公開するときは一緒に表示してもらう (文言はデータセットの tabledoc.yml の出典と同じ、`src/attribution.ts`)
 - エラーの `code` は、ほかの API と同じく `invalid_request` (400、どの項目が悪いかは `message` に書く)・`not_found` (404)・`method_not_allowed` (405)・`rate_limited` (429)・`internal` (500)
 - 仕様書は `/openapi.json`、それを読むページは `/docs` (`src/openapi.ts`)。`/` は `/docs` へ転送する
 - 値が無い指標は `value: null` で返し、キーは省かない。項目の有無で分岐させないため
@@ -60,7 +60,7 @@
 
 ```json
 {
-  "point": { "lat": 35.679165, "lng": 139.831455 },
+  "point": { "latitude": 35.679165, "longitude": 139.831455 },
   "use_district": {
     "value": { "use_district": "準工業地域", "use_district_code": 11, "floor_area_ratio": 200, "building_coverage_ratio": 60 },
     "covered": true, "as_of": "2025", "source": "reinfolib.urban_planning.use_districts"
@@ -86,7 +86,7 @@
     "covered": true, "as_of": null, "source": "reinfolib.disaster.liquefaction_tendency_by_mesh_250m"
   },
   "elevation": { "value": { "elevation_m": -1.61 }, "covered": true, "as_of": null, "source": "elevation.main.tiles" },
-  "source": { "dataset": "queria/point_profile", "version": "…", "attribution": ["出典：「国土数値情報（…）」（国土交通省）、…を Queria が加工して作成"] }
+  "source": { "dataset": "queria/point_profile", "version": "…", "attribution": "出典：「国土数値情報（…）」（国土交通省）、…を Queria が加工して作成 / 出典：国土地理院（標高タイル）" }
 }
 ```
 
@@ -139,7 +139,7 @@
       "document": { "id": "S100VWVY", "url": "https://disclosure2.edinet-fsa.go.jp/…" }
     }
   ],
-  "source": { "dataset": "queria/company_profile", "version": "…", "attribution": ["…"] }
+  "source": { "dataset": "queria/company_profile", "version": "…", "attribution": "…" }
 }
 ```
 
@@ -161,7 +161,7 @@
 
 Queria のほかの API の Worker は、この API を service binding (entrypoint は `Internal`) で呼ぶ。`Internal` は API キーを照合しない。呼んだ側が自分の入口でキーを照合して回数を数えているため。service binding は同じ Cloudflare アカウントの Worker からしか呼べない。
 
-- 読むファイルは、FDL のリポジトリの `refs/heads/main` が指すバージョンの `tables.json` から引く。読み方はジオコーダー・法人名寄せと同じく fdl-js (`@queria-io/fdl-js`) に任せ、FDL の形が変わっても fdl-js を上げれば読めるようにする。毎月の Sync で main が進めば、デプロイなしで読む先が切り替わる。問い合わせには覚えているバージョンの一覧ですぐ答え、`refs/heads/main` は応答のあとに裏で読み直す (fdl-js の `openRef`)。読み直しに失敗したら前の一覧を使い続ける
+- 読むファイルは、FDL のリポジトリの `refs/heads/main` が指すバージョンの `tables.json` から引く。読み方はジオコーダー・法人名寄せと同じく `@queria-io/fdl` に任せ、FDL の形が変わっても `@queria-io/fdl` を上げれば読めるようにする。毎月の Sync で main が進めば、デプロイなしで読む先が切り替わる。問い合わせには覚えているバージョンの一覧ですぐ答え、`refs/heads/main` は応答のあとに裏で読み直す (`@queria-io/fdl` の `openRef`)。読み直しに失敗したら前の一覧を使い続ける
 - データセット側で、テーブルをキーで分けて書き、行グループを小さくする。Worker は 1 件の問い合わせで、フッター 1 回と行グループ 1 つだけを読む
 
 | テーブル | ファイルの分け方 | 行グループ | 1 ファイルの行数 |
@@ -171,13 +171,13 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 | `company_profile.profile.companies` | 法人番号の下 3 桁 (`shard=123/`) | 2,048 行 | 約 5,000 |
 | `company_profile.profile.financials` | 法人番号の下 3 桁 (`shard=123/`) | 2,048 行 | 数十 (丸ごと読む) |
 
-- 表はまるごと作り直す。削除ファイルと列の改名は fdl-js が読むので正しい行を返すが、削除ファイルがあると読む回数が増える
+- 表はまるごと作り直す。削除ファイルと列の改名は `@queria-io/fdl` が読むので正しい行を返すが、削除ファイルがあると読む回数が増える
 - 実測 (法人名寄せの逆引き): R2 の Parquet で中央値 約 450 ms。速さはバッチと、Cache API に覚えたフッターの使い回しで出す。キャッシュは測ってから決める
 
 ## Worker
 
 - Cloudflare Workers の 1 本 (queria-profile) で、profile.queria.io で受ける。DuckDB もデータベースも使わない
-- `/v1/*` は API キーを照合してから処理する (`src/keys.ts`)。キーは `key` のクエリか `Authorization: Bearer` で受け、照合と回数の上限は queria.io の照合の Worker (`queria-api-keys`) を service binding (`KEYS`) で呼んで決める。無料のキーは 1 分 300 回・1 日 5 万回、Pro のキーは 1 分 3,000 回、キーなしの試用は IP ごとに 1 分 10 回・1 日 100 回。無効なキーは 401、止めたキーと登録していない Origin は 403、上限を超えると 429 で、どれもデータを読む前に返す。`KEYS` が無いとき (セルフホスト・`pnpm dev`) は照合しない
+- `/v1/*` は API キーを照合してから処理する (`@queria-io/api-kit`)。キーは `Authorization: Bearer` で受け (`key` のクエリは Origin を登録したブラウザ用のキーだけ)、照合と回数の上限は queria.io の照合の Worker (`queria-api-keys`) を service binding (`KEYS`) で呼んで決める。無料のキーは 1 分 300 回・1 日 5 万回、Pro のキーは 1 分 3,000 回。キーなしと無効なキーは 401、止めたキーと登録していない Origin は 403、上限を超えると 429 で、どれもデータを読む前に返す。`KEYS` が無いとき (セルフホスト・`pnpm dev`) は照合しない
 - バッチの上限は地域・法人が 100 件、地点が 20 件。地点は 1 点で読む回数と量が多いので少なくする。テストのデータ (つくば・江東・鎌倉・福生の 4 点) で 1 点ごとの R2 の読み出しを測った結果 (境界タイルを含む、ログの `reads`・`bytes`):
 
   | | 読む回数 | 読む量 |
@@ -191,7 +191,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 
 ## 決めたこと
 
-- パスは `/v1/areas/{code}`・`/v1/companies/{corporate_number}`・`/v1/points` の 3 本とバッチ、法人の財務 `/v1/companies/{id}/financials`
+- パスは `/v1/areas/{code}`・`/v1/companies/{legal_entity_number}`・`/v1/points` の 3 本とバッチ、法人の財務 `/v1/companies/{id}/financials`
 - 財務は国 (`country`) で ID の種類を分け、パスは増やさない (UD 12/7)
 - 地点の属性は、点を含む区域・メッシュの行を返すだけにする。最寄り駅・避難場所など周りの地点は場所の検索 (places-search) に、地域の統計は `/v1/areas` に置く
 - 値ごとに時点と出典を返す
@@ -199,4 +199,4 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 
 ## 未決
 
-1. **公的なお金の明細** (`/v1/companies/{corporate_number}/public-funds`)。件数の多い法人があるので、ページ送りの形を決めてから足す
+1. **公的なお金の明細** (`/v1/companies/{legal_entity_number}/public-funds`)。件数の多い法人があるので、ページ送りの形を決めてから足す

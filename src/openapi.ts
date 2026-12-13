@@ -33,7 +33,7 @@ const ERRORS = {
     "キーが止められている (code: key_suspended) か、キーに登録していない Origin から呼んだ (code: origin_not_allowed)",
   ),
   429: error(
-    "回数の上限を超えた (code: rate_limited)。無料のキーは 1 分に 300 回・1 日 5 万回、Pro のキーは 1 分に 3,000 回、キーなしは IP アドレスごとに 1 分に 10 回・1 日 100 回",
+    "回数の上限を超えた (code: rate_limited)。無料のキーは 1 分に 300 回・1 日 5 万回、Pro のキーは 1 分に 3,000 回",
   ),
   500: error("サーバーの問題 (code: internal)"),
 };
@@ -105,7 +105,7 @@ export const openapi = {
     title: "Queria Profile API",
     version: API_VERSION,
     description:
-      "地域コードか法人番号を渡すと、その地域・法人のよく使う指標を返します。座標を渡すと、その地点の用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。API キーを key のクエリか Authorization: Bearer で渡してください。キーは queria.io の設定 (https://queria.io/settings/developer-keys) でログインして発行します。ブラウザから呼ぶときは、呼び出し元の Origin をキーに登録します。無料のキーで結果を公開するときは source.attribution を一緒に表示してください。地点の属性の区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。",
+      "地域コードか法人番号を渡すと、その地域・法人のよく使う指標を返します。座標を渡すと、その地点の用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。API キーを Authorization: Bearer で渡してください (key のクエリは Origin を登録したブラウザ用のキーだけ)。キーは queria.io の設定 (https://queria.io/settings/developer-keys) でログインして発行します。無料のキーで結果を公開するときは source.attribution を一緒に表示してください。地点の属性の区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。",
   },
   servers: [{ url: "https://profile.queria.io" }],
   paths: {
@@ -131,10 +131,10 @@ export const openapi = {
       100,
       "地域の指標 (100 件まで)",
     ),
-    "/v1/companies/{corporate_number}": {
+    "/v1/companies/{legal_entity_number}": {
       get: {
         summary: "法人の指標",
-        parameters: [pathParam("corporate_number", "法人番号 (13 桁)")],
+        parameters: [pathParam("legal_entity_number", "法人番号 (13 桁)")],
         responses: {
           200: json(ref("Company"), "法人と指標"),
           404: error("法人が無い (code: not_found)"),
@@ -185,19 +185,22 @@ export const openapi = {
       get: {
         summary: "地点の属性",
         description: POINT_NOTE,
-        parameters: [coordinate("lat", "緯度", 90), coordinate("lng", "経度", 180)],
+        parameters: [coordinate("latitude", "緯度", 90), coordinate("longitude", "経度", 180)],
         responses: { 200: json(ref("Point"), "地点の属性"), ...ERRORS },
       },
     },
     "/v1/points/batch": batch(
       "points",
-      { type: "array", items: object({ lat: { type: "number" }, lng: { type: "number" } }) },
+      {
+        type: "array",
+        items: object({ latitude: { type: "number" }, longitude: { type: "number" } }),
+      },
       20,
-      "地点の属性 (20 件まで)",
+      "地点の属性 (20 件まで。1 地点でデータを 10 回ほど読むので、地域・法人の 100 件より少ない)",
       POINT_NOTE,
     ),
   },
-  security: [{ ApiKeyQuery: [] }, { ApiKeyBearer: [] }, {}],
+  security: [{ ApiKeyBearer: [] }, { ApiKeyQuery: [] }],
   components: {
     securitySchemes: {
       ApiKeyQuery: { type: "apiKey", in: "query", name: "key" },
@@ -226,9 +229,8 @@ export const openapi = {
         dataset: { type: "string", description: "読んだデータセット (所有者/名前)" },
         version: { type: "string", description: "読んだデータセットのバージョン" },
         attribution: {
-          type: "array",
-          items: { type: "string" },
-          description: "出典の表示。結果を公開するときは一緒に表示する",
+          type: "string",
+          description: "出典の表示 (複数は「 / 」でつなぐ)。結果を公開するときは一緒に表示する",
         },
       }),
       Value: object({
@@ -255,7 +257,7 @@ export const openapi = {
           code: { type: "string" },
           level: { type: "string", enum: ["city", "ward", "town_village", "small_area"] },
           name: { type: "string" },
-          lg_code: nullable("string"),
+          local_government_code: nullable("string"),
           prefecture_code: { type: "string" },
           parent_code: nullable("string"),
         }),
@@ -267,12 +269,12 @@ export const openapi = {
       }),
       Company: object({
         company: object({
-          corporate_number: { type: "string" },
+          legal_entity_number: { type: "string" },
           name: { type: "string" },
           kind: nullable("string"),
           prefecture_code: nullable("string"),
           city_code: nullable("string"),
-          lg_code: nullable("string"),
+          local_government_code: nullable("string"),
           city_name: nullable("string"),
           assignment_date: nullable("string"),
         }),
@@ -314,7 +316,7 @@ export const openapi = {
         source: ref("Source"),
       }),
       Point: object({
-        point: object({ lat: { type: "number" }, lng: { type: "number" } }),
+        point: object({ latitude: { type: "number" }, longitude: { type: "number" } }),
         use_district: item({
           oneOf: [
             { type: "null" },

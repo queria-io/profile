@@ -8,7 +8,7 @@ import { bindings, defineConfig } from "cf/config";
 const accountId = "57c6a116efc637fc3f21d0affea15508";
 const compatibilityDate = "2025-12-01";
 const entrypoint = "src/index.ts";
-const observability = { enabled: true, headSamplingRate: 1 };
+const observability = { enabled: true, headSamplingRate: 1, logs: { invocationLogs: false } };
 
 const sources = {
   DATA_URL: bindings.text("https://data.queria.io/"),
@@ -84,7 +84,7 @@ export default defineConfig(({ mode }) => {
             ...sources,
             BOUNDARIES,
             GATEWAY,
-            // API キーの照合と回数の上限 (src/keys.ts)。queria.io の queria-api-keys
+            // API キーの照合と回数の上限 (@queria-io/api-kit)。queria.io の queria-api-keys
             KEYS: bindings.worker({ worker: "queria-api-keys" }),
           },
         },

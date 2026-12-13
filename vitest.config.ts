@@ -41,8 +41,7 @@ export default defineConfig({
       miniflare: {
         r2Buckets: ["DATA"],
         serviceBindings: { GATEWAY: () => new Response(null, { status: 404 }) },
-        // 本番は queria.io の照合の Worker。テストはすべての呼び出しを通す
-        // (断る場合は test/keys.test.ts が KEYS を差し替えて試す)
+        // 本番は queria.io の照合の Worker。テストはすべての呼び出しを通す (断る場合は packages/api-kit が試す)
         workers: [
           {
             name: "queria-api-keys",
@@ -64,4 +63,6 @@ export default class extends WorkerEntrypoint {
       },
     }),
   ],
+  // 初めの 1 件は Worker の読み込みを待つので、既定の 5 秒では足りないことがある
+  test: { testTimeout: 20_000 },
 });

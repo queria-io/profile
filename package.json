@@ -14,11 +14,15 @@
     "fix": "oxlint --fix && oxfmt ."
   },
   "dependencies": {
+    "@hono/zod-openapi": "^1.6.3",
     "@mapbox/vector-tile": "^3.0.0",
-    "@queria-io/fdl-js": "^0.22.0",
+    "@queria-io/api-kit": "workspace:*",
+    "@queria-io/fdl": "^0.22.1",
+    "hono": "^4.13.14",
     "hyparquet": "^1.33.0",
     "pbf": "^5.2.1",
-    "pmtiles": "^4.5.0"
+    "pmtiles": "^4.5.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.0.0",

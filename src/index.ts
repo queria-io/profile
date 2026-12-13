@@ -1,221 +1,185 @@
 // プロファイル API (DESIGN.md)。地域コード・法人番号から、area_profile・company_profile の 1 行を返す。
-// 座標からは、その地点の属性を point_profile から返す。/v1/* は API キーを照合してから処理する (src/keys.ts)
+// 座標からは、その地点の属性を point_profile から返す。
+// エラーの形・CORS・API キーの照合 (/v1/*) は共通 (@queria-io/api-kit)
+import { type ApiBindings, apiApp, fail, reject, waitUntilOf } from "@queria-io/api-kit";
 import { WorkerEntrypoint } from "cloudflare:workers";
+import type { Context } from "hono";
 
 import { urlBucket } from "./boundary";
 import { checkRequest, findFinancials, isCountry } from "./financials";
-import { checkKey, type KeyService } from "./keys";
 import { DOCS_HTML, openapi } from "./openapi";
 import { type ReadLog } from "./parquet";
 import { findPoint, type PointEnv } from "./points";
 import { findAreas, findCompanies } from "./profile";
 import { loadIndex, storeAt } from "./source";
 
-export type Env = PointEnv & {
-  /** area_profile の FDL のリポジトリ (「…/」) か目録 (「….json」)。src/source.ts */
-  AREA_PROFILE_SOURCE: string;
-  /** company_profile の置き場。同上 */
-  COMPANY_PROFILE_SOURCE: string;
-  /** us_filings (the financials of US companies). Same as above */
-  US_FILINGS_SOURCE: string;
-  /** API キーの照合と回数の上限 (src/keys.ts)。無ければ照合しない (セルフホスト・手元) */
-  KEYS?: KeyService;
-  /** 境界タイルを R2 の BOUNDARIES でなくこの URL から読む (セルフホストと手元の開発、cloudflare.config.ts) */
-  ASSETS_URL?: string;
-};
+export type Env = PointEnv &
+  ApiBindings & {
+    /** area_profile の FDL のリポジトリ (「…/」) か目録 (「….json」)。src/source.ts */
+    AREA_PROFILE_SOURCE: string;
+    /** company_profile の置き場。同上 */
+    COMPANY_PROFILE_SOURCE: string;
+    /** us_filings (the financials of US companies). Same as above */
+    US_FILINGS_SOURCE: string;
+    /** 境界タイルを R2 の BOUNDARIES でなくこの URL から読む (セルフホストと手元の開発、cloudflare.config.ts) */
+    ASSETS_URL?: string;
+  };
 
-/** バッチで受けるキーの数の上限 */
+type AppEnv = { Bindings: Env; Variables: { log: ReadLog } };
+type C = Context<AppEnv>;
+
+/** バッチで受けるコードの数の上限 (共通の上限) */
 const MAX_BATCH = 100;
-/** 地点のバッチで受ける点の数の上限。1 地点で R2 を 10 回ほど読むので、地域・法人より少なくする */
+/** 地点のバッチで受ける点の数の上限。1 地点で R2 を 10 回ほど読むので、共通の 100 より少なくする */
 const MAX_POINT_BATCH = 20;
 
-const HEADERS = {
-  "content-type": "application/json; charset=utf-8",
-  "access-control-allow-origin": "*",
-  "access-control-allow-headers": "Authorization, Content-Type",
-};
+const DOCS_CACHE = { "cache-control": "public, max-age=3600" };
 
-const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify(body), { status, headers: { ...HEADERS, ...headers } });
-
-const error = (status: number, code: string, message: string) =>
-  json({ error: { code, message } }, status);
+/** 境界タイルの読み先と waitUntil を足した env */
+const envOf = (c: C): Env => ({
+  ...c.env,
+  BOUNDARIES: c.env.ASSETS_URL ? urlBucket(c.env.ASSETS_URL) : c.env.BOUNDARIES,
+  waitUntil: waitUntilOf(c),
+});
 
 /** 1 件の応答。見つからなければ 404 か 400 (エラーの code で分ける) */
 const single = <T extends { code: string }>(
+  c: C,
   found: T | { code: string; error: { code: string; message: string } },
-) =>
-  "error" in found
-    ? error(
-        found.error.code === "invalid_request" ? 400 : 404,
-        found.error.code,
-        found.error.message,
-      )
-    : json(Object.fromEntries(Object.entries(found).filter(([k]) => k !== "code")));
-
-/** バッチの本文 ({ "codes": [...] }) を読む。不正なら null */
-const readCodes = async (request: Request): Promise<string[] | null> => {
-  const body: unknown = await request.json().catch(() => null);
-  const codes = (body as { codes?: unknown } | null)?.codes;
-  return Array.isArray(codes) && codes.every((c) => typeof c === "string") ? codes : null;
+) => {
+  if ("error" in found) {
+    return reject(
+      found.error.code === "invalid_request" ? "invalid_request" : "not_found",
+      found.error.message,
+    );
+  }
+  return c.json(Object.fromEntries(Object.entries(found).filter(([k]) => k !== "code")));
 };
 
-type Coordinates = { lat: number; lng: number };
+/** 本文の JSON の `name` の配列。無ければ invalid_request */
+const listIn = async (c: C, name: string, shape: string): Promise<unknown[]> => {
+  const body: unknown = await c.req.json().catch(() => null);
+  const list: unknown =
+    body !== null && typeof body === "object" && name in body
+      ? Object.getOwnPropertyDescriptor(body, name)?.value
+      : undefined;
+  return Array.isArray(list) ? list : reject("invalid_request", `The body must be ${shape}`);
+};
+
+const atMost = (list: unknown[], max: number) =>
+  list.length > max ? reject("invalid_request", `At most ${max} per call`) : list;
+
+type Coordinates = { latitude: number; longitude: number };
 
 /** 10 進の小数。Number() は "0x24" や "1e1" も数値にするので、文字列はこの形だけを受ける */
 const DECIMAL = /^\s*[+-]?(\d+(\.\d*)?|\.\d+)\s*$/;
 
+const numberOf = (v: unknown) =>
+  typeof v === "number" ? v : typeof v === "string" && DECIMAL.test(v) ? Number(v) : NaN;
+
 /** 緯度・経度。数値で範囲に収まれば小数 6 桁 (約 10cm) に丸めて返す */
-const coordinates = (lat: unknown, lng: unknown): Coordinates | null => {
-  const [y, x] = [lat, lng].map((v) =>
-    typeof v === "number" ? v : typeof v === "string" && DECIMAL.test(v) ? Number(v) : NaN,
-  );
+const coordinates = (latitude: unknown, longitude: unknown): Coordinates | null => {
+  const [y, x] = [numberOf(latitude), numberOf(longitude)];
   return Number.isFinite(y) && Number.isFinite(x) && Math.abs(y) <= 90 && Math.abs(x) <= 180
-    ? { lat: Math.round(y * 1e6) / 1e6, lng: Math.round(x * 1e6) / 1e6 }
+    ? { latitude: Math.round(y * 1e6) / 1e6, longitude: Math.round(x * 1e6) / 1e6 }
     : null;
 };
 
-const INVALID_POINT = "lat (緯度) と lng (経度) を数値で渡してください";
+const field = (v: unknown, name: string): unknown =>
+  v !== null && typeof v === "object" && name in v
+    ? Object.getOwnPropertyDescriptor(v, name)?.value
+    : undefined;
 
-/** バッチの本文 ({ "points": [{ "lat", "lng" }] }) を読む。不正なら null */
-const readPoints = async (request: Request): Promise<unknown[] | null> => {
-  const body: unknown = await request.json().catch(() => null);
-  const points = (body as { points?: unknown } | null)?.points;
-  return Array.isArray(points) ? points : null;
-};
+const INVALID_POINT = "Pass latitude and longitude as numbers";
 
-const points = async (request: Request, env: Env, key: string | undefined, log: ReadLog) => {
-  if (key === "batch") {
-    if (request.method !== "POST") return error(405, "method_not_allowed", "POST で呼んでください");
-    const list = await readPoints(request);
-    if (!list) {
-      return error(
-        400,
-        "invalid_request",
-        '本文は {"points": [{"lat": 0, "lng": 0}]} の形にしてください',
-      );
-    }
-    if (list.length > MAX_POINT_BATCH) {
-      return error(400, "invalid_request", `1 回に ${MAX_POINT_BATCH} 件までです`);
-    }
-    const results = await Promise.all(
-      list.map((p) => {
-        const c = coordinates((p as Partial<Coordinates>)?.lat, (p as Partial<Coordinates>)?.lng);
-        if (!c) return { point: p, error: { code: "invalid_request", message: INVALID_POINT } };
-        // 1 点の読み出しの失敗で、ほかの点の結果まで 500 にしない
-        return findPoint(env, c.lng, c.lat, log).catch((e: unknown) => {
-          console.error(e);
-          return { point: c, error: { code: "internal", message: "サーバーで問題が起きました" } };
-        });
-      }),
-    );
-    return json({ results });
-  }
-  if (key !== undefined) return error(404, "not_found", "このパスはありません");
-  if (request.method !== "GET") return error(405, "method_not_allowed", "GET で呼んでください");
-  const params = new URL(request.url).searchParams;
-  const c = coordinates(params.get("lat"), params.get("lng"));
-  if (!c) return error(400, "invalid_request", INVALID_POINT);
-  return json(await findPoint(env, c.lng, c.lat, log));
-};
+const app = apiApp<AppEnv>("profile");
+
+app.use("*", async (c, next) => {
+  const log: ReadLog = { reads: 0, bytes: 0 };
+  c.set("log", log);
+  const started = Date.now();
+  await next();
+  console.log(
+    JSON.stringify({
+      path: new URL(c.req.url).pathname,
+      status: c.res.status,
+      ms: Date.now() - started,
+      ...log,
+    }),
+  );
+});
+
+app.get("/v1/points", async (c) => {
+  const p = coordinates(c.req.query("latitude"), c.req.query("longitude"));
+  if (!p) return reject("invalid_request", INVALID_POINT);
+  return c.json(await findPoint(envOf(c), p.longitude, p.latitude, c.get("log")));
+});
+
+app.post("/v1/points/batch", async (c) => {
+  const list = atMost(
+    await listIn(c, "points", '{"points": [{"latitude": 0, "longitude": 0}]}'),
+    MAX_POINT_BATCH,
+  );
+  const env = envOf(c);
+  const results = await Promise.all(
+    list.map((point) => {
+      const p = coordinates(field(point, "latitude"), field(point, "longitude"));
+      if (!p) return { point, error: { code: "invalid_request", message: INVALID_POINT } };
+      // 1 点の読み出しの失敗で、ほかの点の結果まで 500 にしない
+      return findPoint(env, p.longitude, p.latitude, c.get("log")).catch((e: unknown) => {
+        console.error(e);
+        return { point: p, error: { code: "internal", message: "Server error" } };
+      });
+    }),
+  );
+  return c.json({ results });
+});
 
 /** /v1/companies/{id}/financials?country=&as_of= (src/financials.ts) */
-const financials = async (request: Request, env: Env, id: string, log: ReadLog) => {
-  if (request.method !== "GET") return error(405, "method_not_allowed", "Use GET");
-  const params = new URL(request.url).searchParams;
-  const country = (params.get("country") ?? "JP").toUpperCase();
-  if (!isCountry(country)) return error(400, "invalid_request", "country must be JP or US");
-  const checked = checkRequest(id, country, params.get("as_of"));
-  if ("error" in checked) return error(400, checked.error.code, checked.error.message);
+app.get("/v1/companies/:id/financials", async (c) => {
+  const country = (c.req.query("country") ?? "JP").toUpperCase();
+  if (!isCountry(country)) return reject("invalid_request", "country must be JP or US");
+  const checked = checkRequest(c.req.param("id"), country, c.req.query("as_of") ?? null);
+  if ("error" in checked) return reject("invalid_request", checked.error.message);
+  const env = envOf(c);
   const source = country === "US" ? env.US_FILINGS_SOURCE : env.COMPANY_PROFILE_SOURCE;
   const index = await loadIndex(storeAt(env), source, env.waitUntil);
-  const found = await findFinancials(index, checked.id, country, checked.t, log);
-  return "error" in found
-    ? error(
-        found.error.code === "invalid_request" ? 400 : 404,
-        found.error.code,
-        found.error.message,
-      )
-    : json(found);
-};
+  const found = await findFinancials(index, checked.id, country, checked.t, c.get("log"));
+  return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
+});
 
-const DOCS_CACHE = { "cache-control": "public, max-age=3600" };
+const KINDS = {
+  areas: { find: findAreas, source: (env: Env) => env.AREA_PROFILE_SOURCE },
+  companies: { find: findCompanies, source: (env: Env) => env.COMPANY_PROFILE_SOURCE },
+} as const;
 
-const route = async (request: Request, env: Env, log: ReadLog): Promise<Response> => {
-  const { pathname } = new URL(request.url);
-  if (pathname === "/openapi.json") return json(openapi, 200, DOCS_CACHE);
-  if (pathname === "/docs") {
-    return new Response(DOCS_HTML, {
-      headers: { "content-type": "text/html; charset=utf-8", ...DOCS_CACHE },
-    });
-  }
-  if (pathname === "/") return Response.redirect(new URL("/docs", request.url).toString(), 302);
-  const [, v1, kind, key, ...rest] = pathname.split("/");
-  if (v1 === "v1" && kind === "points" && rest.length === 0) {
-    return points(request, env, key || undefined, log);
-  }
-  if (v1 === "v1" && kind === "companies" && key && rest.length === 1 && rest[0] === "financials") {
-    return financials(request, env, decodeURIComponent(key), log);
-  }
-  if (v1 !== "v1" || rest.length > 0 || (kind !== "areas" && kind !== "companies") || !key) {
-    return error(404, "not_found", "このパスはありません");
-  }
-  const find = kind === "areas" ? findAreas : findCompanies;
-  const source = kind === "areas" ? env.AREA_PROFILE_SOURCE : env.COMPANY_PROFILE_SOURCE;
-  if (key === "batch") {
-    if (request.method !== "POST") return error(405, "method_not_allowed", "POST で呼んでください");
-    const codes = await readCodes(request);
-    if (!codes)
-      return error(400, "invalid_request", '本文は {"codes": ["..."]} の形にしてください');
-    if (codes.length > MAX_BATCH) {
-      return error(400, "invalid_request", `1 回に ${MAX_BATCH} 件までです`);
+for (const [kind, { find, source }] of Object.entries(KINDS)) {
+  app.post(`/v1/${kind}/batch`, async (c) => {
+    const list = atMost(await listIn(c, "codes", '{"codes": ["..."]}'), MAX_BATCH);
+    if (!list.every((code) => typeof code === "string")) {
+      return reject("invalid_request", 'The body must be {"codes": ["..."]}');
     }
-    const index = await loadIndex(storeAt(env), source, env.waitUntil);
-    return json({ results: await find(index, codes, log) });
-  }
-  if (request.method !== "GET") return error(405, "method_not_allowed", "GET で呼んでください");
-  const index = await loadIndex(storeAt(env), source, env.waitUntil);
-  const [found] = await find(index, [decodeURIComponent(key)], log);
-  return single(found);
-};
+    const env = envOf(c);
+    const index = await loadIndex(storeAt(env), source(env), env.waitUntil);
+    return c.json({ results: await find(index, list, c.get("log")) });
+  });
+  app.all(`/v1/${kind}/batch`, () => fail("method_not_allowed", "Use POST"));
+  app.get(`/v1/${kind}/:code`, async (c) => {
+    const env = envOf(c);
+    const index = await loadIndex(storeAt(env), source(env), env.waitUntil);
+    const [found] = await find(index, [c.req.param("code")], c.get("log"));
+    return found ? single(c, found) : reject("not_found", "No such code");
+  });
+}
 
-const handle = async (request: Request, rawEnv: Env, ctx: ExecutionContext): Promise<Response> => {
-  const env = {
-    ...rawEnv,
-    BOUNDARIES: rawEnv.ASSETS_URL ? urlBucket(rawEnv.ASSETS_URL) : rawEnv.BOUNDARIES,
-    waitUntil: (p: Promise<unknown>) => ctx.waitUntil(p),
-  };
-  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: HEADERS });
-  const log: ReadLog = { reads: 0, bytes: 0 };
-  const started = Date.now();
-  try {
-    // API キーと Origin を照合し、回数の上限を数える。データを読む前に断る。
-    // 照合の Worker が落ちたときも、ほかの失敗と同じ JSON の 500 で返す
-    const checked = new URL(request.url).pathname.startsWith("/v1/")
-      ? await checkKey(env.KEYS, "profile", request)
-      : null;
-    const response =
-      checked && !checked.ok
-        ? json({ error: { code: checked.code, message: checked.message } }, checked.status, {
-            "cache-control": "no-store",
-          })
-        : await route(request, env, log);
-    console.log(
-      JSON.stringify({
-        path: new URL(request.url).pathname,
-        status: response.status,
-        ms: Date.now() - started,
-        ...log,
-      }),
-    );
-    return response;
-  } catch (e) {
-    console.error(e);
-    return error(500, "internal", "サーバーで問題が起きました");
-  }
-};
+app.all("/v1/points/batch", () => fail("method_not_allowed", "Use POST"));
+app.on(["POST", "PUT", "DELETE", "PATCH"], "/v1/*", () => fail("method_not_allowed", "Use GET"));
 
-export default { fetch: handle } satisfies ExportedHandler<Env>;
+app.get("/openapi.json", (c) => c.json(openapi, 200, DOCS_CACHE));
+app.get("/docs", (c) => c.html(DOCS_HTML, 200, DOCS_CACHE));
+app.get("/", (c) => c.redirect("/docs", 302));
+
+export default app;
 
 /**
  * Queria の Worker (補助金の検索の法人の所在地など) が service binding (entrypoint: "Internal") で呼ぶ口。
@@ -224,6 +188,6 @@ export default { fetch: handle } satisfies ExportedHandler<Env>;
  */
 export class Internal extends WorkerEntrypoint<Env> {
   override fetch(request: Request) {
-    return handle(request, { ...this.env, KEYS: undefined }, this.ctx);
+    return app.fetch(request, { ...this.env, KEYS: undefined }, this.ctx);
   }
 }
