@@ -2,12 +2,11 @@
 //   - 「…/」: FDL のデータセット。refs/heads/main が指すバージョンの tables.json (テーブルごとのファイル一覧) を
 //     @queria-io/fdl で引く。毎月の Sync で main が進めば、デプロイなしで読む先が切り替わる。削除ファイルと列の改名も @queria-io/fdl が読む
 //   - 「….json」: 目録 ({ "version", "tables": { "profile.indicators_by_city": ["profile/indicators_by_city/a.parquet"] } })。パスは目録からの相対。テスト用
+import { type Followed, followMain } from "@queria-io/api-kit";
 import {
   type DataFile,
   httpStore,
-  openRef,
   r2Store,
-  type Ref,
   type Store,
   tableFiles,
   tableNames,
@@ -82,7 +81,7 @@ const fromManifest = async (at: StoreAt, key: string): Promise<Index> => {
 };
 
 const manifests = new Map<string, Promise<Index>>();
-const mains = new Map<string, { ref: Ref; last?: { id: string; index: Index } }>();
+const mains = new Map<string, Followed<Index>>();
 
 /**
  * 置き場の索引のファイル一覧。覚えている refs/heads/main のバージョンですぐ答え、refs は waitUntil で裏で読み直す。
@@ -104,22 +103,17 @@ export const loadIndex = async (
     }
     return found;
   }
-  let entry = mains.get(source);
-  if (!entry) {
-    entry = { ref: openRef(at(source), "refs/heads/main") };
-    mains.set(source, entry);
+  let follow = mains.get(source);
+  if (!follow) {
+    const store = at(source);
+    follow = followMain(store, (v) => ({
+      version: v.record.id,
+      store,
+      tables: Object.fromEntries(tableNames(v).map((t) => [t, tableFiles(v, t) ?? []])),
+    }));
+    mains.set(source, follow);
   }
-  const main = entry;
-  const v = await main.ref.current();
-  waitUntil(main.ref.refresh().catch(console.error));
-  if (main.last?.id === v.record.id) return main.last.index;
-  const index = {
-    version: v.record.id,
-    store: at(source),
-    tables: Object.fromEntries(tableNames(v).map((t) => [t, tableFiles(v, t) ?? []])),
-  };
-  main.last = { id: v.record.id, index };
-  return index;
+  return (await follow(waitUntil)).value;
 };
 
 /** テーブルのファイル。無いテーブルは空 */
