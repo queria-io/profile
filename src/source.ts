@@ -2,7 +2,7 @@
 //   - 「…/」: FDL のデータセット。refs/heads/main が指すバージョンの tables.json (テーブルごとのファイル一覧) を
 //     @queria-io/fdl で引く。毎月の Sync で main が進めば、デプロイなしで読む先が切り替わる。削除ファイルと列の改名も @queria-io/fdl が読む
 //   - 「….json」: 目録 ({ "version", "tables": { "profile.indicators_by_city": ["profile/indicators_by_city/a.parquet"] } })。パスは目録からの相対。テスト用
-import { type Followed, followMain } from "@queria-io/api-kit";
+import { type Followed, follow } from "@queria-io/fdl";
 import {
   type DataFile,
   httpStore,
@@ -103,17 +103,17 @@ export const loadIndex = async (
     }
     return found;
   }
-  let follow = mains.get(source);
-  if (!follow) {
+  let followed = mains.get(source);
+  if (!followed) {
     const store = at(source);
-    follow = followMain(store, (v) => ({
+    followed = follow(store, (v) => ({
       version: v.record.id,
       store,
       tables: Object.fromEntries(tableNames(v).map((t) => [t, tableFiles(v, t) ?? []])),
     }));
-    mains.set(source, follow);
+    mains.set(source, followed);
   }
-  return (await follow(waitUntil)).value;
+  return (await followed(waitUntil)).value;
 };
 
 /** テーブルのファイル。無いテーブルは空 */

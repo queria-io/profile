@@ -1,7 +1,7 @@
 // プロファイル API (DESIGN.md)。地域コード・法人番号から、area_profile・company_profile の 1 行を返す。
 // 座標からは、その地点の属性を point_profile から返す。
-// エラーの形・CORS・API キーの照合 (/v1/*) は共通 (@queria-io/api-kit)
-import { type ApiBindings, apiApp, fail, reject, waitUntilOf } from "@queria-io/api-kit";
+// エラーの形・CORS・API キーの照合 (/v1/*) は共通 (src/api)
+import { type ApiBindings, apiApp, fail, reject, waitUntilOf } from "./api/app";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Context } from "hono";
 

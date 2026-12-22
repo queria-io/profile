@@ -41,7 +41,7 @@ export default defineConfig({
       miniflare: {
         r2Buckets: ["DATA"],
         serviceBindings: { GATEWAY: () => new Response(null, { status: 404 }) },
-        // 本番は queria.io の照合の Worker。テストはすべての呼び出しを通す (断る場合は packages/api-kit が試す)
+        // 本番は queria.io の照合の Worker。テストはすべての呼び出しを通す (断る場合は test/api-app.test.ts が試す)
         workers: [
           {
             name: "queria-api-keys",
