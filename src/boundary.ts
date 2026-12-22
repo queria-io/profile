@@ -1,4 +1,4 @@
-// 座標 → 都道府県・市区町村・小地域のコード。geocoder の逆引き (worker/src/lookup.ts) と同じ境界タイル
+// 座標 → 都道府県・市区町村・小地域のコード。queria-io/geocoder の逆引き (worker/src/lookup.ts) と同じ境界タイル
 // (R2 の queria-assets の boundaries/) を同じ読み方で読む。タイルの作り方とズームを変えたら両方を直す
 import { VectorTile } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";

@@ -19,17 +19,17 @@ beforeAll(async () => {
 type Item = { value: unknown; covered: boolean | null; as_of: string | null; source: string };
 type Depth = { depth_label: string; depth_min_m: number | null; depth_max_m: number | null };
 type Point = {
-  point: { lat: number; lng: number };
+  point: { latitude: number; longitude: number };
   use_district: Item & { value: { use_district: string; floor_area_ratio: number } | null };
   inundation: Record<"flood" | "pluvial_flood" | "storm_surge" | "tsunami", Item>;
   landslide: Item & { value: { zone_type: string }[] };
   liquefaction: Item & { value: { liquefaction_note: string } | null };
   elevation: Item & { value: { elevation_m: number } | null };
-  source: { dataset: string; version: string; attribution: string[] };
+  source: { dataset: string; version: string; attribution: string };
 };
 
 const get = async (lng: number, lat: number) => {
-  const response = await exports.default.fetch(`${BASE}?lat=${lat}&lng=${lng}`);
+  const response = await exports.default.fetch(`${BASE}?latitude=${lat}&longitude=${lng}`);
   expect(response.status).toBe(200);
   return (await response.json()) as Point;
 };
@@ -50,7 +50,7 @@ describe("地点", () => {
 
   it("つくば駅: 用途地域・液状化を返し、区域の外は value を null にする", async () => {
     const body = await get(140.1114, 36.0825);
-    expect(body.point).toEqual({ lat: 36.0825, lng: 140.1114 });
+    expect(body.point).toEqual({ latitude: 36.0825, longitude: 140.1114 });
     expect(body.use_district).toMatchObject({
       value: { use_district: "商業地域" },
       covered: true,
@@ -65,7 +65,7 @@ describe("地点", () => {
     expect(body.landslide).toMatchObject({ value: [], covered: true, as_of: "2025" });
     expect(body.liquefaction.value?.liquefaction_note).toEqual(expect.any(String));
     expect(body.source).toMatchObject({ dataset: "queria/point_profile", version: "fixture" });
-    expect(body.source.attribution[0]).toContain("国土数値情報");
+    expect(body.source.attribution).toContain("国土数値情報");
   });
 
   it("江東区: 重なる浸水の区域から最も深いものを返し、洪水は河川ごとにも返す", async () => {
@@ -116,15 +116,15 @@ describe("地点", () => {
       method: "POST",
       body: JSON.stringify({
         points: [
-          { lat: 35.311204, lng: 139.535635 },
-          { lat: "x" },
-          { lat: 36.0825, lng: 140.1114 },
+          { latitude: 35.311204, longitude: 139.535635 },
+          { latitude: "x" },
+          { latitude: 36.0825, longitude: 140.1114 },
         ],
       }),
     });
     expect(response.status).toBe(200);
     const { results } = (await response.json()) as { results: (Point | { error: unknown })[] };
-    expect(results.map((r) => ("error" in r ? null : r.point.lng))).toEqual([
+    expect(results.map((r) => ("error" in r ? null : r.point.longitude))).toEqual([
       139.535635,
       null,
       140.1114,
@@ -133,7 +133,7 @@ describe("地点", () => {
   });
 
   it("緯度・経度が無ければ 400", async () => {
-    const response = await exports.default.fetch(`${BASE}?lat=36`);
+    const response = await exports.default.fetch(`${BASE}?latitude=36`);
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: { code: "invalid_request" } });
   });
@@ -141,7 +141,9 @@ describe("地点", () => {
   it("バッチの上限を超えたら 400", async () => {
     const response = await exports.default.fetch(`${BASE}/batch`, {
       method: "POST",
-      body: JSON.stringify({ points: Array.from({ length: 21 }, () => ({ lat: 36, lng: 140 })) }),
+      body: JSON.stringify({
+        points: Array.from({ length: 21 }, () => ({ latitude: 36, longitude: 140 })),
+      }),
     });
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: { code: "invalid_request" } });
