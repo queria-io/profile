@@ -2,9 +2,10 @@
 //   - 「…/」: FDL のデータセット。refs/heads/main が指すバージョンの tables.json (テーブルごとのファイル一覧) を
 //     @queria-io/fdl で引く。毎月の Sync で main が進めば、デプロイなしで読む先が切り替わる。削除ファイルと列の改名も @queria-io/fdl が読む
 //   - 「….json」: 目録 ({ "version", "tables": { "profile.indicators_by_city": ["profile/indicators_by_city/a.parquet"] } })。パスは目録からの相対。テスト用
-import { type Followed, follow } from "@queria-io/fdl";
 import {
   type DataFile,
+  follow,
+  type Followed,
   httpStore,
   r2Store,
   type Store,
