@@ -235,7 +235,7 @@ export const findPoint = async (env: PointEnv, lng: number, lat: number, log: Re
   const deepest = (hazard: Hazard) => zones.filter((r) => r.hazard === hazard).sort(deeper)[0];
 
   return {
-    point: { lat, lng },
+    point: { latitude: lat, longitude: lng },
     use_district: item(
       "use_district",
       district

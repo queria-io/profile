@@ -13,8 +13,8 @@ describe("仕様書", () => {
       "/v1/areas/batch",
       "/v1/areas/{code}",
       "/v1/companies/batch",
-      "/v1/companies/{corporate_number}",
       "/v1/companies/{id}/financials",
+      "/v1/companies/{legal_entity_number}",
       "/v1/points",
       "/v1/points/batch",
     ]);
@@ -39,6 +39,6 @@ describe("仕様書", () => {
     expect(await docs.text()).toContain('data-url="/openapi.json"');
     const root = await get("/");
     expect(root.status).toBe(302);
-    expect(root.headers.get("location")).toBe("https://profile.test/docs");
+    expect(root.headers.get("location")).toBe("/docs");
   });
 });

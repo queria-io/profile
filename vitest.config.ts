@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { cloudflareTest } from "@cloudflare/vitest-pool-workers";
+import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig, type Plugin } from "vitest/config";
 
 const FIXTURE_DIR = join(import.meta.dirname, "test/fixture");
@@ -34,14 +34,14 @@ export default defineConfig({
   plugins: [
     fixture,
     cloudflareTest({
-      wrangler: { configPath: "./wrangler.jsonc" },
+      // cloudflare.config.ts を mode test で読む (本番と同じ互換日付とバインディング)
+      config: true,
       // test/fixture/ (test/make-fixture.py) を R2 の fixture/ に置いて、目録から読む
       // 本番は data.queria.io を GATEWAY で読む。テストは DATA_URL を空にして R2 の DATA を読む
       miniflare: {
         r2Buckets: ["DATA"],
         serviceBindings: { GATEWAY: () => new Response(null, { status: 404 }) },
-        // 本番は queria.io の照合の Worker。テストはすべての呼び出しを通す
-        // (断る場合は test/keys.test.ts が KEYS を差し替えて試す)
+        // 本番は queria.io の照合の Worker。テストはすべての呼び出しを通す (断る場合は test/api-app.test.ts が試す)
         workers: [
           {
             name: "queria-api-keys",
@@ -63,4 +63,6 @@ export default class extends WorkerEntrypoint {
       },
     }),
   ],
+  // 初めの 1 件は Worker の読み込みを待つので、既定の 5 秒では足りないことがある
+  test: { testTimeout: 20_000 },
 });

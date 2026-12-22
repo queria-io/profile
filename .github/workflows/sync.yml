@@ -9,7 +9,7 @@ on:
       - "test/**"
       - "package.json"
       - "pnpm-lock.yaml"
-      - "wrangler.jsonc"
+      - "cloudflare.config.ts"
       - "vitest.config.ts"
       - "tsconfig.json"
       - ".oxfmtrc.json"

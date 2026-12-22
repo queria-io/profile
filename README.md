@@ -19,12 +19,12 @@ curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/co
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/companies/320193/financials?country=US"
 # 100 件までまとめて
 curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.io/v1/areas/batch -d '{"codes":["08220","13101"]}'
-# 地点 (緯度・経度)。まとめて引くときは 20 件まで
-curl "https://profile.queria.io/v1/points?lat=36.0825&lng=140.1114&key=$QUERIA_API_KEY"
-curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.io/v1/points/batch -d '{"points":[{"lat":36.0825,"lng":140.1114}]}'
+# 地点 (緯度・経度)。まとめて引くときは 20 件まで (1 地点でデータを 10 回ほど読むため)
+curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/points?latitude=36.0825&longitude=140.1114"
+curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.io/v1/points/batch -d '{"points":[{"latitude":36.0825,"longitude":140.1114}]}'
 ```
 
-API キーは `key` のクエリか `Authorization: Bearer` で渡します。キーは [queria.io](https://queria.io/settings/developer-keys) でログインして発行します。ブラウザから呼ぶときは、呼び出し元の Origin をキーに登録します。呼び出しの回数の上限は、無料のキーが 1 分に 300 回・1 日 5 万回、Pro のキーが 1 分に 3,000 回です。キーなしでも IP アドレスごとに 1 分に 10 回・1 日 100 回まで試せます。無料のキーで結果を公開するときは、応答の `source.attribution` も表示してください。
+API キーは `Authorization: Bearer` で渡します。`key` のクエリで渡せるのは、呼び出し元の Origin を登録したブラウザ用のキーだけです。キーは [queria.io](https://queria.io/settings/developer-keys) でログインして発行します。呼び出しの回数の上限は、無料のキーが 1 分に 300 回・1 日 5 万回、Pro のキーが 1 分に 3,000 回です。無料のキーで結果を公開するときは、応答の `source.attribution` も表示してください。
 
 住所や企業名から ID を引くには、ジオコーダー (geocoder.queria.io) と法人名寄せ API (company-resolver.queria.io) を使います。応答の形とデータの読み方は [DESIGN.md](DESIGN.md) にあります。
 
@@ -34,15 +34,21 @@ API キーは `key` のクエリか `Authorization: Bearer` で渡します。�
 
 ```bash
 pnpm install
-npx wrangler login
+pnpm exec cf auth login
 pnpm self-host
 ```
 
-`https://profile.<アカウントのサブドメイン>.workers.dev` で API が動きます。設定は [`wrangler.self-host.jsonc`](wrangler.self-host.jsonc) にあります。
+`https://profile.<アカウントのサブドメイン>.workers.dev` で API が動きます。設定は [`cloudflare.config.ts`](cloudflare.config.ts) の `self-host` にあります。
 
 - データセット（`queria/area_profile`・`queria/company_profile`・`queria/point_profile`・`queria/us_filings`）は `https://data.queria.io/datasets/queria/` の下から、境界タイルは `https://assets.queria.io/boundaries/` から HTTP の Range で読みます。データのコピーもバケットも要りません。データセットは Queria の更新にそのまま追従します
-- 境界タイルは設定の `BOUNDARY_TILES_FILE` が指すファイルに固定されます。新しい境界を使うときは、本番の `wrangler.jsonc` と同じ値に書き換えてデプロイし直します
-- data.queria.io の上限は IP アドレスごとに 1 分 300 回のデータファイルの読みです。足りないときは、Queria の API トークン（`qk_`）を secret の `QUERIA_TOKEN` に入れます（`npx wrangler secret put QUERIA_TOKEN -c wrangler.self-host.jsonc`）。上限がトークンごとに 1 分 3,000 回になります
+- 境界タイルは設定の `BOUNDARY_TILES_FILE` が指すファイルに固定されます。値は本番と同じです。新しい境界を使うときは、このリポジトリを更新してデプロイし直します
+- data.queria.io の上限は IP アドレスごとに 1 分 300 回のデータファイルの読みです。足りないときは、Queria の API トークン（`qk_`）を secret の `QUERIA_TOKEN` に入れます。上限がトークンごとに 1 分 3,000 回になります。`read -rs` でトークンを入力すると、シェルの履歴に残りません
+
+  ```bash
+  read -rs QUERIA_TOKEN
+  pnpm exec cf workers secrets update QUERIA_TOKEN --worker profile --mode self-host --type secret_text --text "$QUERIA_TOKEN"
+  unset QUERIA_TOKEN
+  ```
 - API キーの照合と回数の上限は付けていません。外に公開するときは、Cloudflare の WAF のレート制限などで上限をかけます
 
 ## 開発

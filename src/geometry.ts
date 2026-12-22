@@ -1,4 +1,4 @@
-// 点が多角形に入るかの判定。geocoder の逆引き (worker/src/lookup.ts の contains) と同じ偶奇規則で、
+// 点が多角形に入るかの判定。queria-io/geocoder の逆引き (worker/src/lookup.ts の contains) と同じ偶奇規則で、
 // 穴も飛び地も、全部の輪を通して数えれば正しく出る
 
 type Position = number[];

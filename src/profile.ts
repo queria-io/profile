@@ -14,7 +14,7 @@ export type Area = {
     code: string;
     level: string;
     name: string;
-    lg_code: string | null;
+    local_government_code: string | null;
     prefecture_code: string;
     parent_code: string | null;
   };
@@ -24,12 +24,12 @@ export type Area = {
 
 export type Company = {
   company: {
-    corporate_number: string;
+    legal_entity_number: string;
     name: string;
     kind: string | null;
     prefecture_code: string | null;
     city_code: string | null;
-    lg_code: string | null;
+    local_government_code: string | null;
     city_name: string | null;
     assignment_date: string | null;
   };
@@ -105,7 +105,7 @@ const cityArea = (row: Row, version: string): Area => ({
     code: req(row.city_code),
     level: req(row.area_level),
     name: req(row.city_and_county),
-    lg_code: str(row.local_government_code),
+    local_government_code: str(row.local_government_code),
     prefecture_code: req(row.prefecture_code),
     parent_code: str(row.parent_city_code),
   },
@@ -118,7 +118,7 @@ const smallArea = (row: Row, version: string): Area => ({
     code: req(row.key_code),
     level: "small_area",
     name: req(row.city_and_county) + req(row.area_name),
-    lg_code: null,
+    local_government_code: null,
     prefecture_code: req(row.prefecture_code),
     parent_code: str(row.city_code),
   },
@@ -164,12 +164,12 @@ export const findAreas = async (
     if (kind === null) {
       return missing(
         code,
-        "市区町村コード (5 桁・6 桁) か小地域コード (9 桁・11 桁) を渡してください",
+        "Pass a city code (5 or 6 digits) or a small area code (9 or 11 digits)",
         "invalid_request",
       );
     }
     const row = (kind === "city" ? byCity : kind === "lg_code" ? byLg : bySmall).get(code);
-    if (!row) return missing(code, "この地域コードの地域はありません");
+    if (!row) return missing(code, "No area has this code");
     return {
       code,
       ...(kind === "small_area" ? smallArea(row, index.version) : cityArea(row, index.version)),
@@ -179,12 +179,12 @@ export const findAreas = async (
 
 const company = (row: Row, version: string): Company => ({
   company: {
-    corporate_number: req(row.legal_entity_number),
+    legal_entity_number: req(row.legal_entity_number),
     name: req(row.name),
     kind: str(row.company_kind),
     prefecture_code: str(row.prefecture_code),
     city_code: str(row.city_code),
-    lg_code: str(row.local_government_code),
+    local_government_code: str(row.local_government_code),
     city_name: str(row.city_and_county),
     assignment_date: str(row.assignment_date),
   },
@@ -214,10 +214,11 @@ export const findCompanies = async (
       )
     : new Map<string, Row>();
   return numbers.map((n): Found<Company> | Missing => {
-    if (!isCorporateNumber(n)) return missing(n, "法人番号は 13 桁の数字です", "invalid_request");
+    if (!isCorporateNumber(n))
+      return missing(n, "A legal entity number is 13 digits", "invalid_request");
     const row = rows.get(n);
     return row
       ? { code: n, ...company(row, index.version) }
-      : missing(n, "この法人番号の現存する法人はありません");
+      : missing(n, "No existing company has this legal entity number");
   });
 };
