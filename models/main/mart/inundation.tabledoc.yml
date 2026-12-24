@@ -10,7 +10,7 @@ sources: [ksj]
 columns:
   - name: mesh1_code
     title: 1 次メッシュコード
-    description: 4 桁。ファイルはこの値ごとに分けている
+    description: 4 桁。ファイルはこの値と hazard の組み合わせごとに分けている
   - name: mesh_code
     title: 3 次メッシュコード
     description: 8 桁。この行の区域が入る 1km メッシュ

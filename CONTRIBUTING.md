@@ -33,7 +33,7 @@ curl "http://localhost:8787/v1/points?lat=35.6812&lng=139.7671"
 - 境界タイルの読み方: `src/boundary.ts` と [queria-io/geocoder の `worker/src/lookup.ts`](https://github.com/queria-io/geocoder/blob/main/worker/src/lookup.ts)
 - 表の列・並び・行グループ・ファイルの分け方（`dbt_project.yml`）と、`src/` の読み方
 
-API では値を計算しません。指標を増やすときは、データセットに列を追加して `src/indicators.ts` に載せます。
+API では応答の単位に合わせた換算だけを行います。指標を増やすときは、データセットに列を追加して `src/indicators.ts` に載せます。
 
 ## PR
 

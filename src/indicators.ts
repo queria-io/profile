@@ -1,4 +1,4 @@
-// 指標ごとの出典と時点。値はデータセットの列をそのまま返し、ここでは計算しない (docs/design/profile-api.md)
+// 指標ごとの出典と時点。面積は応答の単位に合わせて km² から m² に換算する。
 
 /** 時点。列の名前 ({ column }) ならその行の値、文字列ならその値、null は時点を決められない値 */
 type AsOf = string | { column: string } | null;
@@ -9,6 +9,7 @@ type AsOf = string | { column: string } | null;
 export type Indicator = {
   name: string;
   column?: string;
+  scale?: number;
   source: string;
   as_of: AsOf;
   percentile?: true;
@@ -48,10 +49,18 @@ const FACILITIES = [
   "education_count",
 ];
 
+const area = (source: string, as_of: string): Indicator => ({
+  name: "area",
+  column: "area_km2",
+  scale: 1_000_000,
+  source,
+  as_of,
+});
+
 /** area_profile.profile.indicators_by_city の列 */
 export const CITY: Indicator[] = [
+  area(CENSUS_2025, "2025"),
   ...each(CENSUS_2025, "2025", [
-    "area_km2",
     "census_population",
     "census_households",
     "census_population_density",
@@ -107,8 +116,8 @@ const withPercentile = (defs: Indicator[], names: string[]): Indicator[] =>
 /** area_profile.profile.indicators_by_small_area の列 */
 export const SMALL: Indicator[] = withPercentile(
   [
+    area(SMALL_AREA, "2020"),
     ...each(SMALL_AREA, "2020", [
-      "area_km2",
       "census_population",
       "census_households",
       "census_population_density",
@@ -121,10 +130,13 @@ export const SMALL: Indicator[] = withPercentile(
       "census_aged_65_over_rate",
     ]),
     ...each(PLACES, null, FACILITIES),
-    ...each("nlftp.railway.passengers_by_station_annual", null, [
-      "nearest_station_name",
-      "nearest_station_distance_m",
-    ]),
+    ...each("nlftp.railway.passengers_by_station_annual", null, ["nearest_station_name"]),
+    {
+      name: "nearest_station_distance",
+      column: "nearest_station_distance_m",
+      source: "nlftp.railway.passengers_by_station_annual",
+      as_of: null,
+    },
     ...each("nlftp.railway.passengers_by_station_annual", { column: "station_passenger_year" }, [
       "nearest_station_passenger_count",
     ]),
@@ -146,7 +158,7 @@ export const SMALL: Indicator[] = withPercentile(
     "census_population_density",
     "census_aged_65_over_rate",
     "facility_count",
-    "nearest_station_distance_m",
+    "nearest_station_distance",
     "residential_price_median",
     "commercial_price_median",
   ],
@@ -221,15 +233,19 @@ export const indicators = (
   row: Record<string, unknown>,
 ): Record<string, Value> =>
   Object.fromEntries(
-    defs.map((d) => [
-      d.name,
-      {
-        value: plain(row[d.column ?? d.name] ?? null),
-        as_of: asOfOf(d.as_of, row),
-        source: (d.source_column ? text(row[d.source_column]) : null) ?? d.source,
-        ...(d.percentile && { percentile: percentileOf(d.column ?? d.name, row) }),
-      },
-    ]),
+    defs.map((d) => {
+      const column = d.column ?? d.name;
+      const value = row[column] ?? null;
+      return [
+        d.name,
+        {
+          value: d.scale !== undefined && value !== null ? Number(value) * d.scale : plain(value),
+          as_of: asOfOf(d.as_of, row),
+          source: (d.source_column ? text(row[d.source_column]) : null) ?? d.source,
+          ...(d.percentile && { percentile: percentileOf(column, row) }),
+        },
+      ];
+    }),
   );
 
 /** 指標の列と、時点・出典の列 (読む列の一覧) */

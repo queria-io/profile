@@ -1,6 +1,6 @@
 {#
   浸水想定区域 (洪水・内水・高潮・津波) を 3 次メッシュで切り分けた行のうち、1 次メッシュの緯度の帯
-  (mesh1_code の先頭 2 桁) が lo 以上 hi 未満のもの。mesh1_code・mesh_code・hazard の順に並べる。
+  (mesh1_code の先頭 2 桁) が lo 以上 hi 未満のもの。mesh1_code・hazard・mesh_code の順に並べる。
 
   全国の行 (約 3,000 万行・WKB で 12GB) を 1 回で並べ替えると、メモリの上限に達して止まることがあった。
   models/main/mart/inundation.sql は帯ごとにこのマクロを呼び、最初の帯で表を作り、残りの帯を post-hook で足す。
@@ -39,5 +39,5 @@ WITH zones AS (
 {{ clip_to_mesh('zones', ['hazard', 'river_name', 'depth_label', 'depth_min_m', 'depth_max_m', 'as_of']) }}
 )
 WHERE left(mesh1_code, 2)::INTEGER >= {{ lo }} AND left(mesh1_code, 2)::INTEGER < {{ hi }}
-ORDER BY mesh1_code, mesh_code, hazard
+ORDER BY mesh1_code, hazard, mesh_code
 {% endmacro %}
