@@ -1,7 +1,7 @@
 """地点の属性のテストのデータ (test/fixture/point/ と point_profile.json) を作る。
 
 dbt compile で組み立てた point_profile のモデルの SQL を、元のデータセットを数か所の範囲に絞って流し、
-データセットと同じ分け方 (mesh1_code) と行グループ (2,048 行) で Parquet に書く。
+データセットと同じ分け方 (mesh1_code、浸水はさらに hazard) と行グループ (2,048 行) で Parquet に書く。
 目録 (point_profile.json) は src/source.ts の fromManifest が読む形。
 
     uv run dbt compile
@@ -85,7 +85,7 @@ tables = {
     f"main.{name}": write(name, partition)
     for name, partition in [
         ("use_district", "mesh1_code"),
-        ("inundation", "mesh1_code"),
+        ("inundation", "mesh1_code, hazard"),
         ("liquefaction", "mesh1_code"),
         ("landslide", "mesh1_code"),
         ("coverage", None),

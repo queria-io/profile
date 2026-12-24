@@ -6,6 +6,7 @@ import { elevationAt } from "./elevation";
 import { contains, type Geometry } from "./geometry";
 import { mesh3Code, mesh4Code } from "./mesh";
 import { findRows, type ReadLog, readAll } from "./parquet";
+import { EXTRA_HAZARDS } from "./point-options";
 import {
   type DataEnv,
   type FileRef,
@@ -46,8 +47,7 @@ const SOURCES = {
   elevation: "elevation.main.tiles",
 } as const;
 
-const HAZARDS = ["flood", "pluvial_flood", "storm_surge", "tsunami"] as const;
-type Hazard = (typeof HAZARDS)[number];
+type Hazard = "flood" | (typeof EXTRA_HAZARDS)[number];
 
 const text = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
 const num = (v: unknown): number | null =>
@@ -61,9 +61,17 @@ const rowsOf = async (
   keys: readonly string[],
   columns: string[],
   log: ReadLog,
+  hazards?: readonly Hazard[],
 ): Promise<Row[]> => {
   const byFile = keys.reduce((m, key) => {
     for (const ref of partitionFiles(index, `main.${table}`, "mesh1_code", key.slice(0, 4))) {
+      // 分割前のファイルは洪水を含む。分割済みなら必要な種類だけを開く。
+      if (
+        hazards &&
+        ref.key.includes("/hazard=") &&
+        !hazards.some((h) => ref.key.includes(`/hazard=${h}/`))
+      )
+        continue;
       m.set(ref, [...(m.get(ref) ?? []), key]);
     }
     return m;
@@ -84,10 +92,23 @@ const containing = async (
   lng: number,
   lat: number,
   log: ReadLog,
+  hazards?: readonly Hazard[],
 ): Promise<Row[]> =>
   (
-    await rowsOf(index, table, "mesh_code", [mesh3Code(lng, lat)], [...columns, "geometry"], log)
-  ).filter((r) => contains(r.geometry as Geometry, lng, lat));
+    await rowsOf(
+      index,
+      table,
+      "mesh_code",
+      [mesh3Code(lng, lat)],
+      [...columns, "geometry"],
+      log,
+      hazards,
+    )
+  ).filter(
+    (r) =>
+      (!hazards || hazards.some((h) => h === r.hazard)) &&
+      contains(r.geometry as Geometry, lng, lat),
+  );
 
 /** 区域の層ごとの、収録している地域とその時点 (地域コード → as_of) */
 type Coverage = Map<string, Map<string, string | null>>;
@@ -152,8 +173,8 @@ const deeper = (a: Row, b: Row) =>
 
 const depthOf = (r: Row) => ({
   depth_label: text(r.depth_label),
-  depth_min_m: num(r.depth_min_m),
-  depth_max_m: num(r.depth_max_m),
+  depth_min: num(r.depth_min_m),
+  depth_max: num(r.depth_max_m),
 });
 
 export type Depth = ReturnType<typeof depthOf>;
@@ -176,14 +197,30 @@ const inundationOf = (hazard: Hazard, rows: Row[]): Inundation | null => {
 
 export type PointProfile = Awaited<ReturnType<typeof findPoint>>;
 
+/** 最初の有効な地点で両方の索引の取得を開始し、同じリクエストの全地点で共有する。 */
+export const pointSources = (env: PointEnv) => {
+  const at = storeAt(env);
+  return {
+    index: loadIndex(at, env.POINT_PROFILE_SOURCE, env.waitUntil),
+    elevation: loadIndex(at, env.ELEVATION_SOURCE, env.waitUntil),
+    boundaries: env.BOUNDARIES,
+    boundaryKey: `boundaries/${env.BOUNDARY_TILES_FILE}`,
+  };
+};
+
 /** 1 地点の属性 */
-export const findPoint = async (env: PointEnv, lng: number, lat: number, log: ReadLog) => {
+export const findPoint = async (
+  sources: ReturnType<typeof pointSources>,
+  lng: number,
+  lat: number,
+  log: ReadLog,
+  include: ReadonlySet<string>,
+) => {
+  const hazards: Hazard[] = ["flood", ...EXTRA_HAZARDS.filter((h) => include.has(h))];
   const [index, areas, elevation] = await Promise.all([
-    loadIndex(storeAt(env), env.POINT_PROFILE_SOURCE, env.waitUntil),
-    resolveAreas(env.BOUNDARIES, `boundaries/${env.BOUNDARY_TILES_FILE}`, lng, lat, log),
-    loadIndex(storeAt(env), env.ELEVATION_SOURCE, env.waitUntil).then((i) =>
-      elevationAt(i, lng, lat, log),
-    ),
+    sources.index,
+    resolveAreas(sources.boundaries, sources.boundaryKey, lng, lat, log),
+    sources.elevation.then((i) => elevationAt(i, lng, lat, log)),
   ]);
   const [coverage, districts, zones, landslides, liquefaction] = await Promise.all([
     coverageOf(index, log),
@@ -202,32 +239,37 @@ export const findPoint = async (env: PointEnv, lng: number, lat: number, log: Re
       lng,
       lat,
       log,
+      hazards,
     ),
-    containing(
-      index,
-      "landslide",
-      ["phenomenon", "zone_type", "is_designated", "zone_name", "as_of"],
-      lng,
-      lat,
-      log,
-    ),
-    rowsOf(
-      index,
-      "liquefaction",
-      "mesh_code",
-      [mesh4Code(lng, lat)],
-      ["landform", "liquefaction_level", "liquefaction_note"],
-      log,
-    ),
+    include.has("landslide")
+      ? containing(
+          index,
+          "landslide",
+          ["phenomenon", "zone_type", "is_designated", "zone_name", "as_of"],
+          lng,
+          lat,
+          log,
+        )
+      : undefined,
+    include.has("liquefaction")
+      ? rowsOf(
+          index,
+          "liquefaction",
+          "mesh_code",
+          [mesh4Code(lng, lat)],
+          ["landform", "liquefaction_level", "liquefaction_note"],
+          log,
+        )
+      : undefined,
   ]);
 
   // 用途地域は重ならない。境界の上の点などで 2 つ当たったときは並びの先頭 (コードの小さい方)
   const district = districts[0];
-  const liquefactionRow = liquefaction[0];
+  const liquefactionRow = liquefaction?.[0];
   // 点を含む行があれば、covered は true で as_of はその行の時点。無ければ収録している地域の表で決める
   const item = <T>(layer: keyof typeof SOURCES, value: T, as_of: unknown): Item<T> => ({
     value,
-    ...(value !== null && !(Array.isArray(value) && value.length === 0)
+    ...(value !== null
       ? { covered: true, as_of: text(as_of) }
       : coverageAt(coverage, layer, areas)),
     source: SOURCES[layer],
@@ -249,33 +291,39 @@ export const findPoint = async (env: PointEnv, lng: number, lat: number, log: Re
       district?.as_of,
     ),
     inundation: Object.fromEntries(
-      HAZARDS.map((h) => [h, item(h, inundationOf(h, zones), deepest(h)?.as_of)]),
-    ) as Record<Hazard, Item<Inundation | null>>,
-    landslide: item(
-      "landslide",
-      landslides.map((r) => ({
-        phenomenon: text(r.phenomenon),
-        zone_type: text(r.zone_type),
-        is_designated: r.is_designated === null ? null : Boolean(r.is_designated),
-        zone_name: text(r.zone_name),
-      })),
-      landslides[0]?.as_of,
+      hazards.map((h) => [h, item(h, inundationOf(h, zones), deepest(h)?.as_of)]),
     ),
-    liquefaction: {
-      value: liquefactionRow
-        ? {
-            mesh_code: text(liquefactionRow.mesh_code),
-            landform: text(liquefactionRow.landform),
-            liquefaction_level: num(liquefactionRow.liquefaction_level),
-            liquefaction_note: text(liquefactionRow.liquefaction_note),
-          }
-        : null,
-      // 全国の 250m メッシュを収録している。行が無いのは評価していない場所 (海など)
-      covered: liquefactionRow !== undefined,
-      // 元のテーブルに時点の列が無く、説明にも作成の時点が書かれていない (DESIGN.md)
-      as_of: null,
-      source: SOURCES.liquefaction,
-    },
+    ...(landslides && {
+      landslide: item(
+        "landslide",
+        landslides.length
+          ? landslides.map((r) => ({
+              phenomenon: text(r.phenomenon),
+              zone_type: text(r.zone_type),
+              is_designated: r.is_designated === null ? null : Boolean(r.is_designated),
+              zone_name: text(r.zone_name),
+            }))
+          : null,
+        landslides[0]?.as_of,
+      ),
+    }),
+    ...(liquefaction && {
+      liquefaction: {
+        value: liquefactionRow
+          ? {
+              mesh_code: text(liquefactionRow.mesh_code),
+              landform: text(liquefactionRow.landform),
+              liquefaction_level: num(liquefactionRow.liquefaction_level),
+              liquefaction_note: text(liquefactionRow.liquefaction_note),
+            }
+          : null,
+        // 全国の 250m メッシュを収録している。行が無いのは評価していない場所 (海など)
+        covered: liquefactionRow !== undefined,
+        // 元のテーブルに時点の列が無く、説明にも作成の時点が書かれていない (DESIGN.md)
+        as_of: null,
+        source: SOURCES.liquefaction,
+      },
+    }),
     elevation: {
       ...elevation,
       // 国土地理院の DEM10B は測量の時点が地域ごとに違い、タイルに時点が無い
