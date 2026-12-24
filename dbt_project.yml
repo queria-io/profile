@@ -48,5 +48,5 @@ models:
         # 浸水は緯度の帯ごとに INSERT を重ねるので、設定を戻すのはモデルの post-hook の最後
         # (models/main/mart/inundation.sql) に、INSERT のあとに並べて書く
         inundation:
-          +partitioned_by: mesh1_code
+          +partitioned_by: [mesh1_code, hazard]
           +pre-hook: *by_mesh1_settings

@@ -1,9 +1,15 @@
 import { env, exports } from "cloudflare:workers";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 // test/make-point-fixture.py が point_profile のモデルを数か所に絞って作った表と、境界タイルの一部
 import files from "virtual:fixture";
 
+import * as elevation from "../src/elevation";
+import * as source from "../src/source";
+import * as parquet from "../src/parquet";
+import { findPoint, pointSources } from "../src/points";
+
+const ALL = "pluvial_flood,storm_surge,tsunami,landslide,liquefaction";
 const BASE = "https://profile.test/v1/points";
 
 beforeAll(async () => {
@@ -17,39 +23,162 @@ beforeAll(async () => {
 });
 
 type Item = { value: unknown; covered: boolean | null; as_of: string | null; source: string };
-type Depth = { depth_label: string; depth_min_m: number | null; depth_max_m: number | null };
+type Depth = { depth_label: string; depth_min: number | null; depth_max: number | null };
 type Point = {
   point: { latitude: number; longitude: number };
   use_district: Item & { value: { use_district: string; floor_area_ratio: number } | null };
   inundation: Record<"flood" | "pluvial_flood" | "storm_surge" | "tsunami", Item>;
-  landslide: Item & { value: { zone_type: string }[] };
+  landslide: Item & { value: { zone_type: string }[] | null };
   liquefaction: Item & { value: { liquefaction_note: string } | null };
-  elevation: Item & { value: { elevation_m: number } | null };
+  elevation: Item & { value: { elevation: number } | null };
   source: { dataset: string; version: string; attribution: string };
 };
 
-const get = async (lng: number, lat: number) => {
-  const response = await exports.default.fetch(`${BASE}?latitude=${lat}&longitude=${lng}`);
+const get = async (lng: number, lat: number, include?: string) => {
+  const response = await exports.default.fetch(
+    `${BASE}?latitude=${lat}&longitude=${lng}${include ? `&include=${include}` : ""}`,
+  );
   expect(response.status).toBe(200);
   return (await response.json()) as Point;
 };
 
+const locations = [
+  { latitude: 36.0825, longitude: 140.1114 },
+  { latitude: 35.679165, longitude: 139.831455 },
+  { latitude: 35.311204, longitude: 139.535635 },
+  { latitude: 35.737295, longitude: 139.339938 },
+];
+const batch = (length: number, include?: unknown) =>
+  exports.default.fetch(`${BASE}/batch`, {
+    method: "POST",
+    body: JSON.stringify({
+      points: Array.from({ length }, (_, i) => locations[i % locations.length]),
+      include,
+    }),
+  });
+
 describe("地点", () => {
+  it("既定では用途地域・洪水・標高だけを返す", async () => {
+    const body = await get(139.831455, 35.679165);
+    expect(Object.keys(body).sort()).toEqual([
+      "elevation",
+      "inundation",
+      "point",
+      "source",
+      "use_district",
+    ]);
+    expect(Object.keys(body.inundation)).toEqual(["flood"]);
+    expect(body.inundation.flood.value).toMatchObject({ depth_min: 3 });
+  });
+
+  it.each([[], ["storm_surge"]].map((groups) => ({ groups })))(
+    "未指定の層の Parquet を開かない ($groups)",
+    async ({ groups }) => {
+      const read = vi.spyOn(parquet, "findRows");
+      try {
+        await findPoint(
+          pointSources(env),
+          139.831455,
+          35.679165,
+          { reads: 0, bytes: 0 },
+          new Set(groups),
+        );
+        const keys = read.mock.calls.map(([, file]) => file.key);
+        expect(keys).toHaveLength(2 + groups.length);
+        for (const path of [
+          "/use_district/",
+          "/hazard=flood/",
+          ...groups.map((group) => `/hazard=${group}/`),
+        ]) {
+          expect(keys.some((key) => key.includes(path))).toBe(true);
+        }
+      } finally {
+        read.mockRestore();
+      }
+    },
+  );
+
+  it("2 地点ずつ処理する間に main が進んでも、地点と標高の索引をバッチ内で固定する", async () => {
+    const load = source.loadIndex;
+    const versions = new Map<string, number>();
+    const indexes = vi
+      .spyOn(source, "loadIndex")
+      .mockImplementation(async (at, path, waitUntil) => {
+        // 同じ索引を引き直すたびに新しいバージョンが返る。
+        const version = (versions.get(path) ?? 0) + 1;
+        versions.set(path, version);
+        return { ...(await load(at, path, waitUntil)), version: `${path}@${version}` };
+      });
+    const heights = vi.spyOn(elevation, "elevationAt");
+    try {
+      for (const version of [1, 2]) {
+        const response = await batch(5);
+        expect(response.status).toBe(200);
+        const { results } = await response.json<{ results: Point[] }>();
+        expect(results.map((r) => r.source.version)).toEqual(
+          Array(5).fill(`${env.POINT_PROFILE_SOURCE}@${version}`),
+        );
+        expect(heights.mock.calls.map(([index]) => index.version)).toEqual(
+          Array(5).fill(`${env.ELEVATION_SOURCE}@${version}`),
+        );
+        expect(indexes).toHaveBeenCalledTimes(2);
+        indexes.mockClear();
+        heights.mockClear();
+      }
+    } finally {
+      heights.mockRestore();
+      indexes.mockRestore();
+    }
+  });
+
+  it("バッチで一部の組を指定した場合はその組だけを追加する", async () => {
+    const response = await batch(2, "storm_surge,landslide");
+    expect(response.status).toBe(200);
+    const { results } = await response.json<{ results: Point[] }>();
+    for (const result of results) {
+      expect(Object.keys(result.inundation).sort()).toEqual(["flood", "storm_surge"]);
+      expect(result).toHaveProperty("landslide");
+      expect(result).not.toHaveProperty("liquefaction");
+    }
+    expect(results[0].inundation.storm_surge.value).toBeNull();
+    expect(results[1].inundation.storm_surge.value).toEqual({
+      depth_label: "5m以上10m未満",
+      depth_min: 5,
+      depth_max: 10,
+    });
+    expect(results[0].elevation.value).toEqual({ elevation: 24.92 });
+  });
+
+  it("未知の組や不正な include をリクエスト全体のエラーにする", async () => {
+    for (const query of ["tsunami,unknown", "inland_flood", "tsunami&include=bad", ""]) {
+      const response = await exports.default.fetch(
+        `${BASE}?latitude=36&longitude=140&include=${query}`,
+      );
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: { code: "invalid_request" } });
+    }
+    for (const include of ["landslide,unknown", ["tsunami"], null]) {
+      const response = await batch(1, include);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: { code: "invalid_request" } });
+    }
+  });
+
   it("標高: 点を含む画素の値を補間せずに返す", async () => {
     // 国土地理院の標高タイル (dem_png/14) を直接読んだ値と同じ
     expect((await get(140.1114, 36.0825)).elevation).toEqual({
-      value: { elevation_m: 24.92 },
+      value: { elevation: 24.92 },
       covered: true,
       as_of: null,
       source: "elevation.main.tiles",
     });
-    expect((await get(139.831455, 35.679165)).elevation.value).toEqual({ elevation_m: -1.61 });
+    expect((await get(139.831455, 35.679165)).elevation.value).toEqual({ elevation: -1.61 });
     // 海だけのタイルは国土地理院が配っていない
     expect((await get(139.85, 35.6)).elevation).toMatchObject({ value: null, covered: false });
   });
 
   it("つくば駅: 用途地域・液状化を返し、区域の外は value を null にする", async () => {
-    const body = await get(140.1114, 36.0825);
+    const body = await get(140.1114, 36.0825, "storm_surge,landslide,liquefaction");
     expect(body.point).toEqual({ latitude: 36.0825, longitude: 140.1114 });
     expect(body.use_district).toMatchObject({
       value: { use_district: "商業地域" },
@@ -62,40 +191,42 @@ describe("地点", () => {
     // 茨城県は高潮の区域を収録していない
     expect(body.inundation.storm_surge).toMatchObject({ value: null, covered: false, as_of: null });
     // 茨城県は土砂災害の区域を収録していて、つくば駅は区域の外。時点は収録している地域の表から返す
-    expect(body.landslide).toMatchObject({ value: [], covered: true, as_of: "2025" });
+    expect(body.landslide).toMatchObject({ value: null, covered: true, as_of: "2025" });
     expect(body.liquefaction.value?.liquefaction_note).toEqual(expect.any(String));
     expect(body.source).toMatchObject({ dataset: "queria/point_profile", version: "fixture" });
     expect(body.source.attribution).toContain("国土数値情報");
   });
 
   it("江東区: 重なる浸水の区域から最も深いものを返し、洪水は河川ごとにも返す", async () => {
-    const body = await get(139.831455, 35.679165);
+    const body = await get(139.831455, 35.679165, "storm_surge");
     expect(body.inundation.storm_surge).toMatchObject({
-      value: { depth_label: "5m以上10m未満", depth_min_m: 5, depth_max_m: 10 },
+      value: { depth_label: "5m以上10m未満", depth_min: 5, depth_max: 10 },
       covered: true,
       source: "nlftp.hazard.storm_surge_inundation_areas",
     });
+    expect(body.inundation.flood.value).toEqual({
+      depth_min: 3,
+      depth_max: 5,
+      depth_label: "3m以上5m未満",
+      rivers: [
+        { river_name: "荒川", depth_label: "3m以上5m未満", depth_min: 3, depth_max: 5 },
+        { river_name: "旧中川", depth_label: "0.5m以上3m未満", depth_min: 0.5, depth_max: 3 },
+      ],
+    });
     expect(body.inundation.flood).toMatchObject({
-      value: {
-        depth_label: "3m以上5m未満",
-        rivers: [
-          { river_name: "荒川", depth_label: "3m以上5m未満" },
-          { river_name: "旧中川", depth_label: "0.5m以上3m未満" },
-        ],
-      },
       covered: true,
       as_of: "2025",
     });
   });
 
   it("鎌倉市: 津波を返し、収録していない土砂災害は covered を false にする", async () => {
-    const body = await get(139.535635, 35.311204);
+    const body = await get(139.535635, 35.311204, "tsunami,landslide");
     expect((body.inundation.tsunami.value as Depth).depth_label).toBe("5m以上 〜 10m未満");
-    expect(body.landslide).toMatchObject({ value: [], covered: false });
+    expect(body.landslide).toMatchObject({ value: null, covered: false });
   });
 
   it("福生市: 内水を返し、用途地域の外は value を null、covered を true にする", async () => {
-    const body = await get(139.339938, 35.737295);
+    const body = await get(139.339938, 35.737295, "pluvial_flood");
     expect(body.inundation.pluvial_flood).toMatchObject({
       value: { depth_label: "0.3m未満" },
       covered: true,
@@ -104,8 +235,8 @@ describe("地点", () => {
   });
 
   it("警戒区域と特別警戒区域が重なる点は両方を返す", async () => {
-    const body = await get(139.331476, 35.730387);
-    expect(body.landslide.value.map((z) => z.zone_type).sort()).toEqual([
+    const body = await get(139.331476, 35.730387, "landslide");
+    expect(body.landslide.value?.map((z) => z.zone_type).sort()).toEqual([
       "土砂災害特別警戒区域",
       "土砂災害警戒区域",
     ]);
@@ -138,13 +269,23 @@ describe("地点", () => {
     expect(await response.json()).toMatchObject({ error: { code: "invalid_request" } });
   });
 
-  it("バッチの上限を超えたら 400", async () => {
-    const response = await exports.default.fetch(`${BASE}/batch`, {
-      method: "POST",
-      body: JSON.stringify({
-        points: Array.from({ length: 21 }, () => ({ latitude: 36, longitude: 140 })),
-      }),
-    });
+  it.each([undefined, ALL])("include=%s で 50 件まで処理し、51 件は拒否する", async (include) => {
+    const ok = await batch(50, include);
+    expect(ok.status).toBe(200);
+    const { results } = await ok.json<{ results: Point[] }>();
+    expect(results).toHaveLength(50);
+    for (const result of results) {
+      expect(Object.keys(result.inundation).sort()).toEqual(
+        include ? ["flood", "pluvial_flood", "storm_surge", "tsunami"] : ["flood"],
+      );
+      expect("landslide" in result).toBe(Boolean(include));
+      expect("liquefaction" in result).toBe(Boolean(include));
+    }
+    if (include) {
+      expect(results[0].landslide.value).toBeNull();
+      expect(results[1].inundation.storm_surge.value).toMatchObject({ depth_min: 5 });
+    }
+    const response = await batch(51, include);
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: { code: "invalid_request" } });
   });

@@ -2,7 +2,7 @@
 
 地域コードか法人番号を渡すと、その地域・法人のよく使う指標を、時点と出典つきで返す API です。値は Queria の公開データセット `queria/area_profile` と `queria/company_profile` の 1 行です。法人番号 (米国企業は CIK) を渡すと、ある時点で公表済みだった年次の開示書類の財務の値も返します (`queria/company_profile`・`queria/us_filings`)。
 
-座標を渡すと、その地点の用途地域・浸水想定区域 (洪水・内水・高潮・津波)・土砂災害警戒区域・液状化の傾向・標高を返します。値は `queria/point_profile` の、点を含む区域・メッシュの行と、`queria/elevation`（国土地理院の標高タイル）の点を含む約 10m の画素の標高です。範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。
+座標を渡すと、既定でその地点の用途地域・洪水浸水想定区域・標高を返します。値は `queria/point_profile` の、点を含む区域・メッシュの行と、`queria/elevation`（国土地理院の標高タイル）の点を含む約 10m の画素の標高です。範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。
 
 このリポジトリは、Queria が運用する API（profile.queria.io）のソースです。自分の Cloudflare アカウントで同じ API を動かすこともできます（[セルフホスト](#セルフホスト)）。
 
@@ -19,14 +19,51 @@ curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/co
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/companies/320193/financials?country=US"
 # 100 件までまとめて
 curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.io/v1/areas/batch -d '{"codes":["08220","13101"]}'
-# 地点 (緯度・経度)。まとめて引くときは 20 件まで (1 地点でデータを 10 回ほど読むため)
+# 地点 (緯度・経度)
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/points?latitude=36.0825&longitude=140.1114"
-curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.io/v1/points/batch -d '{"points":[{"latitude":36.0825,"longitude":140.1114}]}'
+# 内水と高潮も取得
+curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/points?latitude=36.0825&longitude=140.1114&include=pluvial_flood,storm_surge"
+# バッチでは全地点に同じ追加項目を指定
+curl -H "Authorization: Bearer $QUERIA_API_KEY" -H "Content-Type: application/json" -X POST https://profile.queria.io/v1/points/batch -d '{"points":[{"latitude":36.0825,"longitude":140.1114}],"include":"landslide,liquefaction"}'
 ```
+
+未定義のクエリパラメータや POST の JSON キーがあると、API はリクエスト全体に HTTP 400 (`invalid_request`) を返します。`points` 配列の各地点のキーも検査します。
 
 API キーは `Authorization: Bearer` で渡します。`key` のクエリで渡せるのは、呼び出し元の Origin を登録したブラウザ用のキーだけです。キーは [queria.io](https://queria.io/settings/developer-keys) でログインして発行します。呼び出しの回数の上限は、無料のキーが 1 分に 300 回・1 日 5 万回、Pro のキーが 1 分に 3,000 回です。無料のキーで結果を公開するときは、応答の `source.attribution` も表示してください。
 
 住所や企業名から ID を引くには、ジオコーダー (geocoder.queria.io) と法人名寄せ API (company-resolver.queria.io) を使います。応答の形とデータの読み方は [DESIGN.md](DESIGN.md) にあります。
+
+### 応答の単位
+
+単件とバッチで同じキーと単位を使います。地域・法人の指標は `indicators` の各項目の `value` に入ります。
+
+| 項目 | 応答のキー | 単位 |
+| --- | --- | --- |
+| 市区町村・小地域の面積 | `area` | m² |
+| 最寄り駅までの距離 | `nearest_station_distance` | m |
+| 住宅地・商業地の地価の中央値 | `residential_price_median`・`commercial_price_median` | 円/m² |
+| 法人の資本金・売上高・平均年間給与 | `capital_stock`・`latest_net_sales`・`average_annual_salary` | 円 |
+| 補助金・調達の合計額 | `subsidy_total_amount`・`procurement_total_amount` | 円 |
+| 地点の標高 | `elevation.value.elevation` | m |
+| 浸水深の下限・上限 | `inundation` の各種類の `value.depth_min`・`value.depth_max`（洪水の `rivers` の各要素でも同じ） | m |
+
+例えば、面積が 0.595 km² の小地域では `indicators.area.value` は `595000` です。人口密度は人/km² です。法人の財務（`/financials`）の金額は決算期ごとの `currency` で示し、日本は円、米国は開示書類の通貨です。
+
+### 地点の追加項目と件数
+
+`GET /v1/points` はクエリ、`POST /v1/points/batch` は JSON のトップレベルに `include` を指定します。複数の名前はカンマで区切ります。
+
+| 名前 | 追加する項目 | 応答のキー |
+| --- | --- | --- |
+| `pluvial_flood` | 内水 | `inundation.pluvial_flood` |
+| `storm_surge` | 高潮 | `inundation.storm_surge` |
+| `tsunami` | 津波 | `inundation.tsunami` |
+| `landslide` | 土砂災害 | `landslide` |
+| `liquefaction` | 液状化 | `liquefaction` |
+
+指定した項目は値がなくても `value: null` と収録状況の `covered` を返します。指定しなかった追加項目のキーは省きます。未定義の名前があるとリクエスト全体が HTTP 400 (`invalid_request`) になります。
+
+地点バッチは `include` にかかわらず 50 件までです。テストの 4 地点で、キャッシュがないときのデータ読み取りは 1 地点あたり既定で 15〜16 回、全指定で 20〜27 回でした。全指定で 1 地点につき 7 ファイルのフッターを照合・保存すると、50 地点で Cache API を 700 回使います。共有ファイルの処理にも余裕を残すため、[Workers Paid の上限](https://developers.cloudflare.com/workers/platform/limits/#cache-api-limits)（1 リクエスト 1,000 回）を考慮して 50 件としています。
 
 ## セルフホスト
 

@@ -1,6 +1,7 @@
 // 仕様書 (/openapi.json) と、それを人が読める形で出すページ (/docs)。応答の形を変えたら、ここも同じ PR で直す
 // (test/openapi.test.ts が、経路と仕様書のパスがそろっていることを確かめる)。指標の名前は src/indicators.ts から作る
 import { COUNTRIES, ITEMS } from "./financials";
+import { MAX_POINT_BATCH, POINT_GROUPS } from "./point-options";
 import { CITY, COMPANY, type Indicator, SMALL } from "./indicators";
 
 /** API のバージョン。1.0.0 より前は互換性を約束しない */
@@ -8,7 +9,13 @@ export const API_VERSION = "0.1.0";
 
 /** 地点の属性の使い方の注意。仕様書の全体の説明と /v1/points・/v1/points/batch の説明に書く */
 const POINT_NOTE =
-  "区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。";
+  "既定では用途地域・洪水・標高を返します。include で指定した項目は値がない場合も value を null にして返します。区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。";
+
+const pointIncludeSchema = {
+  type: "string",
+  description: `追加する項目をカンマ区切りで指定します（${POINT_GROUPS.join("、")}）。未定義の名前は 400 invalid_request になります。`,
+  example: "storm_surge,landslide",
+};
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const nullable = (type: string, description?: string) => ({
@@ -26,8 +33,15 @@ const object = (properties: Record<string, object>, required = Object.keys(prope
   required,
 });
 
+const inputObject = (properties: Record<string, object>, required?: string[]) => ({
+  ...object(properties, required),
+  additionalProperties: false,
+});
+
 const ERRORS = {
-  400: error("入力が不正 (code: invalid_request)。どの項目が悪いかは message に書く"),
+  400: error(
+    "入力が不正 (code: invalid_request)。未定義のクエリパラメータや JSON のキー（入れ子を含む）がある場合も、該当する名前を message に返します。",
+  ),
   401: error("API キーが正しくない (code: invalid_key)"),
   403: error(
     "キーが止められている (code: key_suspended) か、キーに登録していない Origin から呼んだ (code: origin_not_allowed)",
@@ -38,30 +52,141 @@ const ERRORS = {
   500: error("サーバーの問題 (code: internal)"),
 };
 
+const indicatorDescriptions: Record<string, string> = {
+  area: "面積（m²）",
+  census_population: "人口（人）",
+  census_population_2020: "2020 年の人口（人）",
+  census_households: "世帯数（世帯）",
+  census_population_under_15: "15 歳未満の人口（人）",
+  census_population_15_64: "15〜64 歳の人口（人）",
+  census_population_65_over: "65 歳以上の人口（人）",
+  census_population_75_over: "75 歳以上の人口（人）",
+  census_aged_65_over_rate: "65 歳以上の人口の割合（%）",
+  registry_population: "住民基本台帳の人口（人）",
+  registry_households: "住民基本台帳の世帯数（世帯）",
+  daytime_population: "昼間人口（人）",
+  daytime_population_ratio: "昼夜間人口比率（%）",
+  projected_population_2050: "2050 年の推計人口（人）",
+  projected_change_rate_2050: "2050 年の推計人口の増減率（%）",
+  net_migration: "転入超過数（人）",
+  births: "出生数（人）",
+  deaths: "死亡数（人）",
+  fiscal_capacity_index: "財政力指数（無次元）",
+  establishments: "事業所数（か所）",
+  employees: "従業者数（人）",
+  hospitals: "病院数（施設）",
+  hospital_beds: "病床数（床）",
+  general_clinics: "一般診療所数（施設）",
+  dental_clinics: "歯科診療所数（施設）",
+  facility_count: "施設数（件）",
+  food_count: "飲食施設数（件）",
+  grocery_count: "食料品店数（件）",
+  shopping_count: "買い物施設数（件）",
+  medical_count: "医療施設数（件）",
+  education_count: "教育施設数（件）",
+  nearest_station_passenger_count: "最寄り駅の乗降客数（人/日）",
+  employee_number: "従業員数（人）",
+  average_age: "平均年齢（歳）",
+  female_manager_ratio: "女性管理職の割合（%）",
+  subsidy_count: "補助金の件数（件）",
+  procurement_count: "調達の件数（件）",
+  census_population_density: "人口密度（人/km²）",
+  census_population_change_rate_5y: "5 年間の人口増減率（%）",
+  nearest_station_distance: "最寄り駅までの距離（m）",
+  residential_price_median: "住宅地の地価の中央値（円/m²）",
+  commercial_price_median: "商業地の地価の中央値（円/m²）",
+  capital_stock: "資本金（円）",
+  latest_net_sales: "直近の売上高（円）",
+  average_annual_salary: "平均年間給与（円）",
+  subsidy_total_amount: "補助金の合計額（円）",
+  procurement_total_amount: "調達の合計額（円）",
+};
+
+const financialUnit = (name: (typeof ITEMS)[number]) => {
+  switch (name) {
+    case "number_of_employees":
+      return "従業員数（人）";
+    case "total_issued_shares":
+      return "発行済株式数（株）";
+    case "basic_eps":
+    case "bps":
+    case "dividend_per_share":
+      return "1 株あたりの金額（日本は円/株、米国は currency の通貨/株）";
+    case "operating_margin":
+    case "roe":
+    case "roa":
+    case "equity_ratio":
+    case "revenue_growth":
+      return "比率（1 は 100%）";
+    default:
+      return "金額（日本は円、米国は currency の通貨）";
+  }
+};
+
 const indicators = (list: Indicator[]) =>
   object(
     Object.fromEntries(
-      list.map((i) => [i.name, ref(i.percentile ? "ValueWithPercentile" : "Value")]),
+      list.map((i) => [
+        i.name,
+        {
+          ...ref(i.percentile ? "ValueWithPercentile" : "Value"),
+          description: indicatorDescriptions[i.name],
+        },
+      ]),
     ),
   );
 
-const batch = (item: string, key: object, max: number, description: string, note?: string) => ({
-  post: {
-    summary: description,
-    ...(note ? { description: note } : {}),
-    requestBody: {
-      required: true,
-      content: { "application/json": { schema: object({ [item]: { ...key, maxItems: max } }) } },
+const batch = (
+  result: "Area" | "Company" | "Point",
+  key: object,
+  max: number,
+  description: string,
+  note?: string,
+) => {
+  const item = result === "Point" ? "points" : "codes";
+  const identifier: Record<string, object> =
+    result === "Point" ? { point: {} } : { code: { type: "string" } };
+  return {
+    post: {
+      summary: description,
+      ...(note ? { description: note } : {}),
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: inputObject(
+              {
+                [item]: { ...key, maxItems: max },
+                ...(item === "points" && { include: pointIncludeSchema }),
+              },
+              [item],
+            ),
+          },
+        },
+      },
+      responses: {
+        200: json(
+          object({
+            results: {
+              type: "array",
+              items: {
+                oneOf: [
+                  result === "Point" ? ref(result) : { allOf: [ref(result), object(identifier)] },
+                  object({
+                    ...identifier,
+                    error: object({ code: { type: "string" }, message: { type: "string" } }),
+                  }),
+                ],
+              },
+            },
+          }),
+          "入力の順の配列。見つからないキーは error を持つ要素になる",
+        ),
+        ...ERRORS,
+      },
     },
-    responses: {
-      200: json(
-        object({ results: { type: "array", items: { type: "object" } } }),
-        "入力の順の配列。見つからないキーは error を持つ要素になる",
-      ),
-      ...ERRORS,
-    },
-  },
-});
+  };
+};
 
 const pathParam = (name: string, description: string) => ({
   name,
@@ -93,10 +218,15 @@ const item = (value: object) =>
     source: { type: "string", description: "元のテーブル (<dataset>.<schema>.<table>)" },
   });
 
-const depth = object({
-  depth_label: nullable("string"),
-  depth_min_m: nullable("number"),
-  depth_max_m: nullable("number"),
+const depthFields = {
+  depth_label: nullable("string", "浸水深の区分"),
+  depth_min: nullable("number", "浸水深の下限（m）"),
+  depth_max: nullable("number", "浸水深の上限（m）"),
+};
+const depth = object(depthFields);
+const flood = object({
+  ...depthFields,
+  rivers: { type: "array", items: object({ river_name: nullable("string"), ...depthFields }) },
 });
 
 export const openapi = {
@@ -105,7 +235,7 @@ export const openapi = {
     title: "Queria Profile API",
     version: API_VERSION,
     description:
-      "地域コードか法人番号を渡すと、その地域・法人のよく使う指標を返します。座標を渡すと、その地点の用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。API キーを Authorization: Bearer で渡してください (key のクエリは Origin を登録したブラウザ用のキーだけ)。キーは queria.io の設定 (https://queria.io/settings/developer-keys) でログインして発行します。無料のキーで結果を公開するときは source.attribution を一緒に表示してください。地点の属性の区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。",
+      "地域コードか法人番号を渡すと、その地域・法人のよく使う指標を返します。座標を渡すと、既定で用途地域・洪水・標高を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。API キーを Authorization: Bearer で渡してください (key のクエリは Origin を登録したブラウザ用のキーだけ)。キーは queria.io の設定 (https://queria.io/settings/developer-keys) でログインして発行します。無料のキーで結果を公開するときは source.attribution を一緒に表示してください。地点の属性の区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。",
   },
   servers: [{ url: "https://profile.queria.io" }],
   paths: {
@@ -126,7 +256,7 @@ export const openapi = {
       },
     },
     "/v1/areas/batch": batch(
-      "codes",
+      "Area",
       { type: "array", items: { type: "string" } },
       100,
       "地域の指標 (100 件まで)",
@@ -146,7 +276,7 @@ export const openapi = {
       get: {
         summary: "法人の財務 (ある時点で公表済みだった決算)",
         description:
-          "年次の開示書類 (日本は有価証券報告書と訂正有価証券報告書、米国は 10-K・20-F・40-F とその訂正) の財務の値を決算期ごとに返します。as_of を渡すと、その時点で公表済みだった書類の値を返し、後の訂正を混ぜません。手元の時系列と組み合わせるときに、その時点では知り得なかった値を使わずに済みます。値はデータセットの行のままです (JP は company_profile.profile.financials、US は us_filings.filings.company_financial_history)。その国の表に無い項目は null",
+          "年次の開示書類 (日本は有価証券報告書と訂正有価証券報告書、米国は 10-K・20-F・40-F とその訂正) の財務の値を決算期ごとに返します。as_of を渡すと、その時点で公表済みだった書類の値を返し、後の訂正を混ぜません。手元の時系列と組み合わせるときに、その時点では知り得なかった値を使わずに済みます。値はデータセットの行のままです (JP は company_profile.profile.financials、US は us_filings.filings.company_financial_history)。その国の表に無い項目は null。金額は開示書類の通貨のままで、円に換算しません。通貨は決算期ごとの currency で示します",
         parameters: [
           pathParam(
             "id",
@@ -176,7 +306,7 @@ export const openapi = {
       },
     },
     "/v1/companies/batch": batch(
-      "codes",
+      "Company",
       { type: "array", items: { type: "string" } },
       100,
       "法人の指標 (100 件まで)",
@@ -185,19 +315,23 @@ export const openapi = {
       get: {
         summary: "地点の属性",
         description: POINT_NOTE,
-        parameters: [coordinate("latitude", "緯度", 90), coordinate("longitude", "経度", 180)],
+        parameters: [
+          coordinate("latitude", "緯度", 90),
+          coordinate("longitude", "経度", 180),
+          { name: "include", in: "query", schema: pointIncludeSchema },
+        ],
         responses: { 200: json(ref("Point"), "地点の属性"), ...ERRORS },
       },
     },
     "/v1/points/batch": batch(
-      "points",
+      "Point",
       {
         type: "array",
-        items: object({ latitude: { type: "number" }, longitude: { type: "number" } }),
+        items: inputObject({ latitude: { type: "number" }, longitude: { type: "number" } }),
       },
-      20,
-      "地点の属性 (20 件まで。1 地点でデータを 10 回ほど読むので、地域・法人の 100 件より少ない)",
-      POINT_NOTE,
+      MAX_POINT_BATCH,
+      `地点の属性 (${MAX_POINT_BATCH} 件まで)`,
+      `include は JSON のトップレベルで全地点に共通です。上限は指定にかかわらず ${MAX_POINT_BATCH} 地点です。テストの 4 地点でキャッシュがないときの読み取りは 1 地点あたり既定で 15〜16 回、全指定で 20〜27 回でした。全指定で 1 地点 7 ファイルのフッターを毎回照合・保存すると ${MAX_POINT_BATCH} 地点で ${MAX_POINT_BATCH * 7 * 2} 回となり、Workers Paid の Cache API 上限（1 リクエスト 1,000 回）に余裕を残せます。${POINT_NOTE}`,
     ),
   },
   security: [{ ApiKeyBearer: [] }, { ApiKeyQuery: [] }],
@@ -303,7 +437,9 @@ export const openapi = {
             accounting_standard: nullable("string"),
             is_consolidated: nullable("boolean", "連結の値か (US は null)"),
             currency: nullable("string", "金額の通貨 (JPY・USD など)"),
-            values: object(Object.fromEntries(ITEMS.map((k) => [k, nullable("number")]))),
+            values: object(
+              Object.fromEntries(ITEMS.map((k) => [k, nullable("number", financialUnit(k))])),
+            ),
             document: object({
               id: {
                 type: "string",
@@ -315,41 +451,47 @@ export const openapi = {
         },
         source: ref("Source"),
       }),
-      Point: object({
-        point: object({ latitude: { type: "number" }, longitude: { type: "number" } }),
-        use_district: item({
-          oneOf: [
-            { type: "null" },
-            object({
-              use_district: { type: "string" },
-              use_district_code: { type: "integer" },
-              floor_area_ratio: nullable("number"),
-              building_coverage_ratio: nullable("number"),
-            }),
-          ],
-        }),
-        inundation: object({
-          flood: item({ oneOf: [{ type: "null" }, depth] }),
-          pluvial_flood: item({ oneOf: [{ type: "null" }, depth] }),
-          storm_surge: item({ oneOf: [{ type: "null" }, depth] }),
-          tsunami: item({ oneOf: [{ type: "null" }, depth] }),
-        }),
-        landslide: item({ type: "array", items: { type: "object" } }),
-        liquefaction: item({ oneOf: [{ type: "null" }, { type: "object" }] }),
-        elevation: item({
-          oneOf: [
-            { type: "null" },
-            object({
-              elevation_m: {
-                type: "number",
-                description:
-                  "点を含む約 10m の画素の標高 (m)。国土地理院の標高タイル (DEM10B) の値を補間せずに返す",
-              },
-            }),
-          ],
-        }),
-        source: ref("Source"),
-      }),
+      Point: object(
+        {
+          point: object({ latitude: { type: "number" }, longitude: { type: "number" } }),
+          use_district: item({
+            oneOf: [
+              { type: "null" },
+              object({
+                use_district: { type: "string" },
+                use_district_code: { type: "integer" },
+                floor_area_ratio: nullable("number", "容積率（%）"),
+                building_coverage_ratio: nullable("number", "建ぺい率（%）"),
+              }),
+            ],
+          }),
+          inundation: object(
+            {
+              flood: item({ oneOf: [{ type: "null" }, flood] }),
+              pluvial_flood: item({ oneOf: [{ type: "null" }, depth] }),
+              storm_surge: item({ oneOf: [{ type: "null" }, depth] }),
+              tsunami: item({ oneOf: [{ type: "null" }, depth] }),
+            },
+            ["flood"],
+          ),
+          landslide: item({ type: ["array", "null"], items: { type: "object" } }),
+          liquefaction: item({ oneOf: [{ type: "null" }, { type: "object" }] }),
+          elevation: item({
+            oneOf: [
+              { type: "null" },
+              object({
+                elevation: {
+                  type: "number",
+                  description:
+                    "標高（m）。国土地理院の標高タイル (DEM10B) から、点を含む約 10 m の画素の値を補間せずに返す",
+                },
+              }),
+            ],
+          }),
+          source: ref("Source"),
+        },
+        ["point", "use_district", "inundation", "elevation", "source"],
+      ),
     },
   },
 };

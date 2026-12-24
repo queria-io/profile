@@ -4,6 +4,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 // test/make-fixture.py が area_profile と company_profile から取り出した数行
 import files from "virtual:fixture";
 
+import { CITY, indicators, SMALL } from "../src/indicators";
+
 const BASE = "https://profile.test/v1";
 
 beforeAll(async () => {
@@ -28,6 +30,83 @@ type Profile = {
   indicators: Record<string, Value>;
   source: { dataset: string; version: string; attribution: string };
 };
+
+describe("未定義のパラメータ", () => {
+  it.each([
+    "/areas/08220",
+    "/companies/1180301018771",
+    "/companies/1180301018771/financials?country=JP",
+    "/points?latitude=36&longitude=140",
+  ])("GET %s で未知のクエリを拒否する", async (path) => {
+    const response = await get(`${path}${path.includes("?") ? "&" : "?"}extra=1`);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: { code: "invalid_request", message: "Unknown parameter: extra" },
+    });
+  });
+
+  const point = { latitude: 36, longitude: 140 };
+  it.each([
+    { path: "/areas/batch?extra=1", body: { codes: ["08220"] } },
+    { path: "/companies/batch", body: { codes: ["1180301018771"], extra: true } },
+    { path: "/points/batch", body: { points: [point], extra: true } },
+    { path: "/points/batch", body: { points: [point, { ...point, extra: true }] } },
+  ])("POST $path で未知のパラメータを拒否する ($body)", async ({ path, body }) => {
+    const response = await post(path, body);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: { code: "invalid_request", message: "Unknown parameter: extra" },
+    });
+  });
+
+  it("共通のクエリ key を受け付ける", async () => {
+    expect((await get("/areas/08220?key=test")).status).toBe(200);
+    expect((await post("/areas/batch?key=test", { codes: ["08220"] })).status).toBe(200);
+  });
+});
+
+describe("指標の単位", () => {
+  it("市区町村と小地域の面積を m² に換算し、距離と地価は元の値を返す", async () => {
+    const codes = ["08220", "082200020", "08220001000", "082200360"];
+    const { results } = await (
+      await post("/areas/batch", { codes })
+    ).json<{ results: Profile[] }>();
+    for (const [i, code] of codes.entries()) {
+      const single = await (await get(`/areas/${code}`)).json<Profile>();
+      expect(results[i].indicators).toEqual(single.indicators);
+      expect(Object.keys(single.indicators).filter((key) => /_(m|m2|km2|yen)$/.test(key))).toEqual(
+        [],
+      );
+    }
+    expect(results[0].indicators.area).toMatchObject({ value: 283_720_000, as_of: "2025" });
+    expect(results[1].indicators.area).toMatchObject({ value: 595_000, as_of: "2020" });
+    expect(results[1].indicators.nearest_station_distance).toMatchObject({
+      value: 3317,
+      percentile: { national: 80.5 },
+    });
+    expect(results[2].indicators.residential_price_median.value).toBe(22600);
+    expect(results[3].indicators.commercial_price_median.value).toBe(87800);
+  });
+
+  it("面積の欠損と 0 を区別する", () => {
+    for (const defs of [CITY, SMALL]) {
+      expect(indicators(defs, { area_km2: null }).area.value).toBeNull();
+      expect(indicators(defs, { area_km2: 0 }).area.value).toBe(0);
+    }
+  });
+
+  it("法人の金額は単件とバッチで同じ円の値を返す", async () => {
+    const code = "1180301018771";
+    const single = await (await get(`/companies/${code}`)).json<Profile>();
+    const { results } = await (
+      await post("/companies/batch", { codes: [code] })
+    ).json<{ results: Profile[] }>();
+    expect(results[0].indicators).toEqual(single.indicators);
+    expect(single.indicators.capital_stock.value).toBe(635402000000);
+    expect(single.indicators.average_annual_salary.value).toBe(10060464);
+    expect(Object.keys(single.indicators).filter((key) => key.endsWith("_yen"))).toEqual([]);
+  });
+});
 
 describe("地域", () => {
   it("市区町村コードで市区町村の指標を返す", async () => {
