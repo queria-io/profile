@@ -136,6 +136,10 @@ const indicators = (list: Indicator[]) =>
     ),
   );
 
+/** まとめて引く口の数え方 */
+const BATCH_COUNT =
+  "月の利用量は 1 件を 1 回と数える。1 分あたりの回数の上限は 1 回の呼び出しで 1 回と数える。";
+
 const batch = (
   result: "Area" | "Company" | "Point",
   key: object,
@@ -149,7 +153,7 @@ const batch = (
   return {
     post: {
       summary: description,
-      ...(note ? { description: note } : {}),
+      description: [note, BATCH_COUNT].filter(Boolean).join(" "),
       requestBody: {
         required: true,
         content: {
