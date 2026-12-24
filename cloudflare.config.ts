@@ -12,17 +12,13 @@ const observability = { enabled: true, headSamplingRate: 1, logs: { invocationLo
 
 const sources = {
   DATA_URL: bindings.text("https://data.queria.io/"),
-  AREA_PROFILE_SOURCE: bindings.text("datasets/queria/area_profile/"),
-  COMPANY_PROFILE_SOURCE: bindings.text("datasets/queria/company_profile/"),
-  US_FILINGS_SOURCE: bindings.text("datasets/queria/us_filings/"),
-  POINT_PROFILE_SOURCE: bindings.text("datasets/queria/point_profile/"),
   ELEVATION_SOURCE: bindings.text("datasets/queria/elevation/"),
   // 境界タイルのファイル名。geocoder の Worker の設定と同じものにする。セルフホストと手元の開発も同じファイルを読む
   BOUNDARY_TILES_FILE: bindings.text("boundaries-20261027.pmtiles"),
 };
 
-// 境界タイル (boundaries/)。geocoder の逆引きと同じファイルを読む (src/boundary.ts)
-const BOUNDARIES = bindings.r2({ name: "queria-assets" });
+// 索引 (profile-index/、src/search-index.ts) と境界タイル (boundaries/)。境界タイルは geocoder の逆引きと同じファイルを読む (src/boundary.ts)
+const ASSETS = bindings.r2({ name: "queria-assets" });
 
 // データセットは data.queria.io を名前で、data-gateway へのサービスバインディングで読む。entrypoint の Internal は
 // Queria の API の Worker 用の入口で、トークンなしで公開データを読める。refs/heads/main が指すバージョンを読む (src/source.ts)
@@ -31,7 +27,7 @@ const GATEWAY = bindings.worker({ worker: "queria-data-gateway", exportName: "In
 export default defineConfig(({ mode }) => {
   switch (mode) {
     // キーの照合は queria-api-keys-stg。
-    // データは本番と同じ data.queria.io の公開データセットを読むだけ。workers.dev と preview URL は出さない (入口は stg のドメインだけ)
+    // 索引とデータは本番と同じものを読む。workers.dev と preview URL は出さない (入口は stg のドメインだけ)
     case "stg":
       return {
         accountId,
@@ -45,14 +41,14 @@ export default defineConfig(({ mode }) => {
           domains: ["profile.stg.queria.io"],
           env: {
             ...sources,
-            BOUNDARIES,
+            ASSETS,
             GATEWAY,
             KEYS: bindings.worker({ worker: "queria-api-keys-stg" }),
           },
         },
       };
     // pnpm self-host で自分の Cloudflare アカウントにデプロイし、pnpm dev で手元で動かす。
-    // データセットは data.queria.io を、境界タイルは assets.queria.io を、どちらも公開の URL から HTTP の Range で読む。
+    // 標高のデータセットは data.queria.io を、索引と境界タイルは assets.queria.io を、どちらも公開の URL から HTTP の Range で読む。
     // data.queria.io の上限は IP ごとに 1 分 300 回のファイルの読み。secret の QUERIA_TOKEN に Queria の API トークンを
     // 入れると、トークンごとに 1 分 3,000 回になる。API キーの照合 (KEYS) は置かない
     case "development":
@@ -82,7 +78,7 @@ export default defineConfig(({ mode }) => {
           domains: ["profile.queria.io"],
           env: {
             ...sources,
-            BOUNDARIES,
+            ASSETS,
             GATEWAY,
             // API キーの照合と回数の上限 (src/api)。queria.io の queria-api-keys
             KEYS: bindings.worker({ worker: "queria-api-keys" }),

@@ -1,26 +1,13 @@
 import { env, exports } from "cloudflare:workers";
-import { beforeAll, describe, expect, it, vi } from "vitest";
-
-// test/make-point-fixture.py が point_profile のモデルを数か所に絞って作った表と、境界タイルの一部
-import files from "virtual:fixture";
+import { describe, expect, it, vi } from "vitest";
 
 import * as elevation from "../src/elevation";
 import * as source from "../src/source";
-import * as parquet from "../src/parquet";
 import { findPoint, pointSources } from "../src/points";
+import * as searchIndex from "../src/search-index";
 
 const ALL = "pluvial_flood,storm_surge,tsunami,landslide,liquefaction";
 const BASE = "https://profile.test/v1/points";
-
-beforeAll(async () => {
-  await Promise.all(
-    Object.entries(files).map(([path, body]) =>
-      path === "boundaries.pmtiles"
-        ? env.BOUNDARIES.put(`boundaries/${env.BOUNDARY_TILES_FILE}`, body)
-        : env.DATA.put(`fixture/${path}`, body),
-    ),
-  );
-});
 
 type Item = { value: unknown; covered: boolean | null; as_of: string | null; source: string };
 type Depth = { depth_label: string; depth_min: number | null; depth_max: number | null };
@@ -72,62 +59,59 @@ describe("地点", () => {
   });
 
   it.each([[], ["storm_surge"]].map((groups) => ({ groups })))(
-    "未指定の層の Parquet を開かない ($groups)",
+    "未指定の層の索引を読まない ($groups)",
     async ({ groups }) => {
-      const read = vi.spyOn(parquet, "findRows");
-      try {
-        await findPoint(
-          pointSources(env),
-          139.831455,
-          35.679165,
-          { reads: 0, bytes: 0 },
-          new Set(groups),
-        );
-        const keys = read.mock.calls.map(([, file]) => file.key);
-        expect(keys).toHaveLength(2 + groups.length);
-        for (const path of [
-          "/use_district/",
-          "/hazard=flood/",
-          ...groups.map((group) => `/hazard=${group}/`),
-        ]) {
-          expect(keys.some((key) => key.includes(path))).toBe(true);
-        }
-      } finally {
-        read.mockRestore();
-      }
+      const read = vi.fn<(key: string) => void>();
+      const ASSETS = new Proxy(env.ASSETS, {
+        get: (bucket, name) =>
+          name === "get"
+            ? (key: string, options?: R2GetOptions) => {
+                read(key);
+                return bucket.get(key, options);
+              }
+            : Reflect.get(bucket, name),
+      });
+      const log = { reads: 0, bytes: 0 };
+      const sources = pointSources({ ...env, ASSETS }, log);
+      await findPoint(sources, 139.831455, 35.679165, log, new Set(groups));
+      const tables = read.mock.calls.flatMap(
+        ([key]) => /\/data\/(?:parquet|sstable)\/([a-z_]+?)(?:_at)?\//.exec(key)?.[1] ?? [],
+      );
+      expect(new Set(tables.filter((table) => table !== "coverage"))).toEqual(
+        new Set(["use_district", "flood", ...groups]),
+      );
     },
   );
 
   it("2 地点ずつ処理する間に main が進んでも、地点と標高の索引をバッチ内で固定する", async () => {
-    const load = source.loadIndex;
-    const versions = new Map<string, number>();
-    const indexes = vi
-      .spyOn(source, "loadIndex")
-      .mockImplementation(async (at, path, waitUntil) => {
-        // 同じ索引を引き直すたびに新しいバージョンが返る。
-        const version = (versions.get(path) ?? 0) + 1;
-        versions.set(path, version);
-        return { ...(await load(at, path, waitUntil)), version: `${path}@${version}` };
-      });
+    const [openPoint, loadIndex] = [searchIndex.openPoint, source.loadIndex];
+    let opened = 0;
+    let loaded = 0;
+    // 索引を引き直すたびに新しいバージョンが返る。
+    const points = vi.spyOn(searchIndex, "openPoint").mockImplementation(async (...args) => ({
+      ...(await openPoint(...args)),
+      version: `point@${++opened}`,
+    }));
+    const indexes = vi.spyOn(source, "loadIndex").mockImplementation(async (...args) => ({
+      ...(await loadIndex(...args)),
+      version: `elevation@${++loaded}`,
+    }));
     const heights = vi.spyOn(elevation, "elevationAt");
     try {
       for (const version of [1, 2]) {
         const response = await batch(5);
         expect(response.status).toBe(200);
         const { results } = await response.json<{ results: Point[] }>();
-        expect(results.map((r) => r.source.version)).toEqual(
-          Array(5).fill(`${env.POINT_PROFILE_SOURCE}@${version}`),
-        );
+        expect(results.map((r) => r.source.version)).toEqual(Array(5).fill(`point@${version}`));
         expect(heights.mock.calls.map(([index]) => index.version)).toEqual(
-          Array(5).fill(`${env.ELEVATION_SOURCE}@${version}`),
+          Array(5).fill(`elevation@${version}`),
         );
-        expect(indexes).toHaveBeenCalledTimes(2);
-        indexes.mockClear();
         heights.mockClear();
       }
     } finally {
       heights.mockRestore();
       indexes.mockRestore();
+      points.mockRestore();
     }
   });
 
@@ -193,7 +177,10 @@ describe("地点", () => {
     // 茨城県は土砂災害の区域を収録していて、つくば駅は区域の外。時点は収録している地域の表から返す
     expect(body.landslide).toMatchObject({ value: null, covered: true, as_of: "2025" });
     expect(body.liquefaction.value?.liquefaction_note).toEqual(expect.any(String));
-    expect(body.source).toMatchObject({ dataset: "queria/point_profile", version: "fixture" });
+    expect(body.source).toMatchObject({
+      dataset: "queria/point_profile",
+      version: expect.any(String),
+    });
     expect(body.source.attribution).toContain("国土数値情報");
   });
 

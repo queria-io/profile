@@ -1,0 +1,78 @@
+// データセットから索引にする列のうち、指標 (src/indicators.ts) でないものと、索引の置き場。
+// 索引の設定 (index/) と Worker の両方が使う
+
+/** queria-assets の中の索引の置き場。下に索引の名前 (area・company・us・point) のフォルダーがある */
+export const INDEX_ROOT = "profile-index/";
+
+export const CITY_KEYS = [
+  "city_code",
+  "local_government_code",
+  "prefecture_code",
+  "city_and_county",
+  "area_level",
+  "parent_city_code",
+];
+export const SMALL_KEYS = [
+  "key_code",
+  "prefecture_code",
+  "city_code",
+  "city_and_county",
+  "area_name",
+];
+export const COMPANY_KEYS = [
+  "legal_entity_number",
+  "name",
+  "company_kind",
+  "prefecture_code",
+  "city_code",
+  "local_government_code",
+  "city_and_county",
+  "assignment_date",
+];
+
+/** Columns of the reports that both countries have */
+export const REPORT_KEYS = [
+  "fiscal_year",
+  "period_start",
+  "period_end",
+  "disclosed_at",
+  "superseded_at",
+  "is_amendment",
+  "accounting_standard",
+  "source_url",
+];
+
+/** The values of a period, as the dataset has them. An item a country's table lacks is null */
+export const ITEMS = [
+  "revenue",
+  "cost_of_sales",
+  "gross_profit",
+  "sga_expenses",
+  "operating_income",
+  "ordinary_income",
+  "profit_before_tax",
+  "net_income",
+  "total_assets",
+  "current_assets",
+  "total_liabilities",
+  "current_liabilities",
+  "net_assets",
+  "owners_equity",
+  "cash_and_equivalents",
+  "operating_cash_flow",
+  "investing_cash_flow",
+  "financing_cash_flow",
+  "capital_expenditure",
+  "depreciation",
+  "research_and_development_expenses",
+  "number_of_employees",
+  "total_issued_shares",
+  "basic_eps",
+  "bps",
+  "dividend_per_share",
+  "operating_margin",
+  "roe",
+  "roa",
+  "equity_ratio",
+  "revenue_growth",
+] as const;

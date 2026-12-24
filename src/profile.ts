@@ -1,8 +1,7 @@
 // 地域コード・法人番号から、データセットの 1 行を引いて応答の形にする
 import { type Source, sourceOf } from "./attribution";
-import { CITY, COMPANY, columnsOf, indicators, SMALL, text, type Value } from "./indicators";
-import { findRows, type ReadLog } from "./parquet";
-import { type FileRef, filesOf, type Index, partitionFiles } from "./source";
+import { CITY, COMPANY, indicators, SMALL, text, type Value } from "./indicators";
+import type { AreaIndex, CompanyIndex } from "./search-index";
 
 type Row = Record<string, unknown>;
 
@@ -60,45 +59,8 @@ const str = text;
 /** 必ず値のある列 (キー・名前) */
 const req = (v: unknown): string => text(v) ?? "";
 
-const CITY_KEYS = [
-  "city_code",
-  "local_government_code",
-  "prefecture_code",
-  "city_and_county",
-  "area_level",
-  "parent_city_code",
-];
-const SMALL_KEYS = ["key_code", "prefecture_code", "city_code", "city_and_county", "area_name"];
-const COMPANY_KEYS = [
-  "legal_entity_number",
-  "name",
-  "company_kind",
-  "prefecture_code",
-  "city_code",
-  "local_government_code",
-  "city_and_county",
-  "assignment_date",
-];
-
-/** キーごとに、読むファイルをまとめて 1 回ずつ読む */
-const lookup = async (
-  index: Index,
-  groups: Map<FileRef, string[]>,
-  column: string,
-  columns: string[],
-  log: ReadLog,
-): Promise<Map<string, Row>> => {
-  const rows = await Promise.all(
-    [...groups].map(([ref, keys]) => findRows<Row>(index, ref, column, keys, columns, log)),
-  );
-  return new Map(rows.flat().map((r) => [req(r[column]), r]));
-};
-
-const groupBy = (pairs: [FileRef, string][]): Map<FileRef, string[]> =>
-  pairs.reduce(
-    (m, [ref, key]) => m.set(ref, [...(m.get(ref) ?? []), key]),
-    new Map<FileRef, string[]>(),
-  );
+/** 行を列 column の値で引けるようにする */
+const byKey = (rows: Row[], column: string) => new Map(rows.map((r) => [req(r[column]), r]));
 
 const cityArea = (row: Row, version: string): Area => ({
   area: {
@@ -128,38 +90,19 @@ const smallArea = (row: Row, version: string): Area => ({
 
 /** 地域コードの並びから、入力の順に地域か「無い」を返す */
 export const findAreas = async (
-  index: Index,
+  { db, version }: AreaIndex,
   codes: readonly string[],
-  log: ReadLog,
 ): Promise<(Found<Area> | Missing)[]> => {
   const kinds = codes.map((c) => [c, areaKind(c)] as const);
-  // 市区町村の表は 1 ファイル (分けて書いていない)
-  const cityFile = filesOf(index, "profile.indicators_by_city")[0];
-  const cityColumns = columnsOf(CITY, CITY_KEYS);
-  const none = Promise.resolve(new Map<string, Row>());
-  const cityCodes = kinds.filter(([, k]) => k === "city").map(([c]) => c);
-  const lgCodes = kinds.filter(([, k]) => k === "lg_code").map(([c]) => c);
-  const smallPairs = kinds
-    .filter(([, k]) => k === "small_area")
-    .flatMap(([c]) =>
-      partitionFiles(
-        index,
-        "profile.indicators_by_small_area",
-        "prefecture_code",
-        c.slice(0, 2),
-      ).map((ref) => [ref, c] as [FileRef, string]),
-    );
-  const [byCity, byLg, bySmall] = await Promise.all([
-    cityFile && cityCodes.length
-      ? lookup(index, new Map([[cityFile, cityCodes]]), "city_code", cityColumns, log)
-      : none,
-    cityFile && lgCodes.length
-      ? lookup(index, new Map([[cityFile, lgCodes]]), "local_government_code", cityColumns, log)
-      : none,
-    smallPairs.length
-      ? lookup(index, groupBy(smallPairs), "key_code", columnsOf(SMALL, SMALL_KEYS), log)
-      : none,
+  const of = (kind: AreaKind) => kinds.filter(([, k]) => k === kind).map(([c]) => c);
+  const [cities, lgCities, smallAreas] = await Promise.all([
+    db.cities.byCode.many(of("city")),
+    db.cities_with_local_government_code.byCode.many(of("lg_code")),
+    db.small_areas.byCode.many(of("small_area")),
   ]);
+  const byCity = byKey(cities, "city_code");
+  const byLg = byKey(lgCities, "local_government_code");
+  const bySmall = byKey(smallAreas, "key_code");
   return kinds.map(([code, kind]): Found<Area> | Missing => {
     if (kind === null) {
       return missing(
@@ -172,7 +115,7 @@ export const findAreas = async (
     if (!row) return missing(code, "No area has this code");
     return {
       code,
-      ...(kind === "small_area" ? smallArea(row, index.version) : cityArea(row, index.version)),
+      ...(kind === "small_area" ? smallArea(row, version) : cityArea(row, version)),
     };
   });
 };
@@ -192,33 +135,19 @@ const company = (row: Row, version: string): Company => ({
   source: sourceOf("queria/company_profile", version),
 });
 
-/** 法人番号の並びから、入力の順に法人か「無い」を返す。法人番号の下 3 桁 (shard) のファイルを読む */
+/** 法人番号の並びから、入力の順に法人か「無い」を返す */
 export const findCompanies = async (
-  index: Index,
+  { db, version }: CompanyIndex,
   numbers: readonly string[],
-  log: ReadLog,
 ): Promise<(Found<Company> | Missing)[]> => {
-  const valid = numbers.filter(isCorporateNumber);
-  const pairs = valid.flatMap((n) =>
-    partitionFiles(index, "profile.companies", "shard", n.slice(-3)).map(
-      (ref) => [ref, n] as [FileRef, string],
-    ),
-  );
-  const rows = pairs.length
-    ? await lookup(
-        index,
-        groupBy(pairs),
-        "legal_entity_number",
-        columnsOf(COMPANY, COMPANY_KEYS),
-        log,
-      )
-    : new Map<string, Row>();
+  const found = await db.companies.byNumber.many(numbers.filter(isCorporateNumber));
+  const rows = byKey(found, "legal_entity_number");
   return numbers.map((n): Found<Company> | Missing => {
     if (!isCorporateNumber(n))
       return missing(n, "A legal entity number is 13 digits", "invalid_request");
     const row = rows.get(n);
     return row
-      ? { code: n, ...company(row, index.version) }
+      ? { code: n, ...company(row, version) }
       : missing(n, "No existing company has this legal entity number");
   });
 };

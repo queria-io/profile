@@ -63,7 +63,7 @@ API キーは `Authorization: Bearer` で渡します。`key` のクエリで渡
 
 指定した項目は値がなくても `value: null` と収録状況の `covered` を返します。指定しなかった追加項目のキーは省きます。未定義の名前があるとリクエスト全体が HTTP 400 (`invalid_request`) になります。
 
-地点バッチは `include` にかかわらず 50 件までです。テストの 4 地点で、キャッシュがないときのデータ読み取りは 1 地点あたり既定で 15〜16 回、全指定で 20〜27 回でした。全指定で 1 地点につき 7 ファイルのフッターを照合・保存すると、50 地点で Cache API を 700 回使います。共有ファイルの処理にも余裕を残すため、[Workers Paid の上限](https://developers.cloudflare.com/workers/platform/limits/#cache-api-limits)（1 リクエスト 1,000 回）を考慮して 50 件としています。
+地点バッチは `include` にかかわらず 50 件までです。データの読み取りは 1 地点あたり既定で 4〜5 回、全指定で 9 回ほどです。
 
 ## セルフホスト
 
@@ -77,7 +77,7 @@ pnpm self-host
 
 `https://profile.<アカウントのサブドメイン>.workers.dev` で API が動きます。設定は [`cloudflare.config.ts`](cloudflare.config.ts) の `self-host` にあります。
 
-- データセット（`queria/area_profile`・`queria/company_profile`・`queria/point_profile`・`queria/us_filings`）は `https://data.queria.io/datasets/queria/` の下から、境界タイルは `https://assets.queria.io/boundaries/` から HTTP の Range で読みます。データのコピーもバケットも要りません。データセットは Queria の更新にそのまま追従します
+- データセットの索引は `https://assets.queria.io/profile-index/`、境界タイルは `https://assets.queria.io/boundaries/`、標高のデータセットは `https://data.queria.io/datasets/queria/elevation/` から HTTP の Range で読みます。データのコピーもバケットも要りません。索引は Queria の更新にそのまま追従します
 - 境界タイルは設定の `BOUNDARY_TILES_FILE` が指すファイルに固定されます。値は本番と同じです。新しい境界を使うときは、このリポジトリを更新してデプロイし直します
 - data.queria.io の上限は IP アドレスごとに 1 分 300 回のデータファイルの読みです。足りないときは、Queria の API トークン（`qk_`）を secret の `QUERIA_TOKEN` に入れます。上限がトークンごとに 1 分 3,000 回になります。`read -rs` でトークンを入力すると、シェルの履歴に残りません
 
@@ -105,11 +105,11 @@ pnpm check       # oxlint + oxfmt --check
 
 Cloudflare の Workers Builds が、`production` ブランチへの push で本番（`queria-profile`、https://profile.queria.io）に、`main` への push で stg（`queria-profile-stg`、https://profile.stg.queria.io）にデプロイします。main に入った変更は、main → production の PR を「Create a merge commit」でマージすると本番に出ます。
 
-stg は誰でも呼べますが、キーなしの試用はなく、stg の Queria で発行した API キーが要ります。キーは stg の Queria で照合します。データは本番と同じ data.queria.io の公開データセットを読みます。手でデプロイするときは `pnpm run deploy`（本番）か `pnpm run deploy:stg`（stg）を実行します。
+stg は誰でも呼べますが、キーなしの試用はなく、stg の Queria で発行した API キーが要ります。キーは stg の Queria で照合します。索引とデータは本番と同じものを読みます。手でデプロイするときは `pnpm run deploy`（本番）か `pnpm run deploy:stg`（stg）を実行します。
 
 ## 地点の索引 (`queria/point_profile`)
 
-このリポジトリの直下が、`/v1/points` が読む索引のデータセットです。Queria の公開データセット (nlftp・reinfolib) を dbt で読み、区域を 3 次メッシュで切り分けて並べます。毎月 `.github/workflows/sync.yml` が作り直します。
+このリポジトリの直下が、`/v1/points` の索引の元になるデータセットです。Queria の公開データセット (nlftp・reinfolib) を dbt で読み、区域を 3 次メッシュで切り分けて並べます。毎月 `.github/workflows/sync.yml` が作り直します。
 
 ```bash
 git clone https://github.com/queria-io/dataset-shared.git shared   # 初回のみ

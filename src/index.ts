@@ -13,17 +13,11 @@ import { type ReadLog } from "./parquet";
 import { MAX_POINT_BATCH, pointInclude } from "./point-options";
 import { findPoint, type PointEnv, pointSources } from "./points";
 import { findAreas, findCompanies } from "./profile";
-import { loadIndex, storeAt } from "./source";
+import { openArea, openCompany, openUs } from "./search-index";
 
 export type Env = PointEnv &
   ApiBindings & {
-    /** area_profile の FDL のリポジトリ (「…/」) か目録 (「….json」)。src/source.ts */
-    AREA_PROFILE_SOURCE: string;
-    /** company_profile の置き場。同上 */
-    COMPANY_PROFILE_SOURCE: string;
-    /** us_filings (the financials of US companies). Same as above */
-    US_FILINGS_SOURCE: string;
-    /** 境界タイルを R2 の BOUNDARIES でなくこの URL から読む (セルフホストと手元の開発、cloudflare.config.ts) */
+    /** 索引と境界タイルを R2 の ASSETS でなくこの URL から読む (セルフホストと手元の開発、cloudflare.config.ts) */
     ASSETS_URL?: string;
   };
 
@@ -34,10 +28,10 @@ type C = Context<AppEnv>;
 const MAX_BATCH = 100;
 const DOCS_CACHE = { "cache-control": "public, max-age=3600" };
 
-/** 境界タイルの読み先と waitUntil を足した env */
+/** 索引と境界タイルの読み先と waitUntil を足した env */
 const envOf = (c: C): Env => ({
   ...c.env,
-  BOUNDARIES: c.env.ASSETS_URL ? urlBucket(c.env.ASSETS_URL) : c.env.BOUNDARIES,
+  ASSETS: c.env.ASSETS_URL ? urlBucket(c.env.ASSETS_URL) : c.env.ASSETS,
   waitUntil: waitUntilOf(c),
 });
 
@@ -118,7 +112,13 @@ app.get("/v1/points", async (c) => {
   const p = coordinates(c.req.query("latitude"), c.req.query("longitude"));
   if (!p) return reject("invalid_request", INVALID_POINT);
   return c.json(
-    await findPoint(pointSources(envOf(c)), p.longitude, p.latitude, c.get("log"), include),
+    await findPoint(
+      pointSources(envOf(c), c.get("log")),
+      p.longitude,
+      p.latitude,
+      c.get("log"),
+      include,
+    ),
   );
 });
 
@@ -138,7 +138,7 @@ app.post("/v1/points/batch", async (c) => {
         const p = isObject(point) ? coordinates(point.latitude, point.longitude) : null;
         if (!p) return { point, error: { code: "invalid_request", message: INVALID_POINT } };
         // 1 点の読み出しの失敗で、ほかの点の結果まで 500 にしない
-        sources ??= pointSources(envOf(c));
+        sources ??= pointSources(envOf(c), c.get("log"));
         return findPoint(sources, p.longitude, p.latitude, c.get("log"), include).catch(
           (e: unknown) => {
             console.error(e);
@@ -159,34 +159,31 @@ app.get("/v1/companies/:id/financials", async (c) => {
   if (!isCountry(country)) return reject("invalid_request", "country must be JP or US");
   const checked = checkRequest(c.req.param("id"), country, c.req.query("as_of") ?? null);
   if ("error" in checked) return reject("invalid_request", checked.error.message);
-  const env = envOf(c);
-  const source = country === "US" ? env.US_FILINGS_SOURCE : env.COMPANY_PROFILE_SOURCE;
-  const index = await loadIndex(storeAt(env), source, env.waitUntil);
-  const found = await findFinancials(index, checked.id, country, checked.t, c.get("log"));
+  const open = country === "US" ? openUs : openCompany;
+  const index = await open(envOf(c), c.get("log"));
+  const found = await findFinancials(index, checked.id, country, checked.t);
   return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
 });
 
-const KINDS = {
-  areas: { find: findAreas, source: (env: Env) => env.AREA_PROFILE_SOURCE },
-  companies: { find: findCompanies, source: (env: Env) => env.COMPANY_PROFILE_SOURCE },
-} as const;
+type Results = Awaited<ReturnType<typeof findAreas>> | Awaited<ReturnType<typeof findCompanies>>;
 
-for (const [kind, { find, source }] of Object.entries(KINDS)) {
+const KINDS: Record<string, (c: C, codes: string[]) => Promise<Results>> = {
+  areas: async (c, codes) => findAreas(await openArea(envOf(c), c.get("log")), codes),
+  companies: async (c, codes) => findCompanies(await openCompany(envOf(c), c.get("log")), codes),
+};
+
+for (const [kind, find] of Object.entries(KINDS)) {
   app.post(`/v1/${kind}/batch`, async (c) => {
     const list = atMost((await listIn(c, "codes", '{"codes": ["..."]}')).list, MAX_BATCH);
     if (!list.every((code) => typeof code === "string")) {
       return reject("invalid_request", 'The body must be {"codes": ["..."]}');
     }
-    const env = envOf(c);
-    const index = await loadIndex(storeAt(env), source(env), env.waitUntil);
-    return c.json({ results: await find(index, list, c.get("log")) });
+    return c.json({ results: await find(c, list) });
   });
   app.all(`/v1/${kind}/batch`, () => fail("method_not_allowed", "Use POST"));
   app.get(`/v1/${kind}/:code`, async (c) => {
     rejectUnknown(new URL(c.req.url).searchParams, []);
-    const env = envOf(c);
-    const index = await loadIndex(storeAt(env), source(env), env.waitUntil);
-    const [found] = await find(index, [c.req.param("code")], c.get("log"));
+    const [found] = await find(c, [c.req.param("code")]);
     return found ? single(c, found) : reject("not_found", "No such code");
   });
 }
