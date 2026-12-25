@@ -3,6 +3,7 @@
 import { ITEMS } from "./columns";
 import { COUNTRIES } from "./financials";
 import { DEFAULT_LIMIT, MAX_LIMIT, RELATIONS, ROLES } from "./relations";
+import * as similar from "./similar";
 import { MAX_POINT_BATCH, POINT_GROUPS } from "./point-options";
 import { CITY, COMPANY, type Indicator, SMALL } from "./indicators";
 
@@ -235,6 +236,15 @@ const flood = object({
   rivers: { type: "array", items: object({ river_name: nullable("string"), ...depthFields }) },
 });
 
+const areaRef = object({
+  code: { type: "string" },
+  level: { type: "string", enum: ["city", "ward", "town_village", "small_area"] },
+  name: { type: "string" },
+  local_government_code: nullable("string"),
+  prefecture_code: { type: "string" },
+  parent_code: nullable("string"),
+});
+
 export const openapi = {
   openapi: "3.1.0",
   info: {
@@ -365,6 +375,33 @@ export const openapi = {
         },
       },
     },
+    "/v1/areas/{code}/similar": {
+      get: {
+        summary: "似た町丁目",
+        description:
+          "町丁目を 1 つ渡すと、指標の組が近い町丁目を全国から近い順に返します。比べる指標は 12 個 (人口密度、15 歳未満・65 歳以上・75 歳以上の割合、1 世帯あたりの人数、人口あたりの飲食店・食料品店・そのほかの小売店・医療と福祉・教育の施設の数、最寄り駅までの距離と乗降客数) で、重みは同じです。対象は、国勢調査の人口が 50 人以上で、年齢別の人口が秘匿されておらず、10 km 以内に駅がある町丁目です。対象外の町丁目を渡すと results は空の配列です。指標の値は /v1/areas/batch に results の code を渡して取ります",
+        parameters: [
+          pathParam("code", "小地域コード (9 桁・11 桁)"),
+          {
+            name: "limit",
+            in: "query",
+            required: false,
+            description: "返す件数",
+            schema: {
+              type: "integer",
+              minimum: 1,
+              maximum: similar.MAX_LIMIT,
+              default: similar.DEFAULT_LIMIT,
+            },
+          },
+        ],
+        responses: {
+          200: json(ref("SimilarAreas"), "近い順の町丁目"),
+          404: error("地域が無い (code: not_found)"),
+          ...ERRORS,
+        },
+      },
+    },
     "/v1/companies/batch": batch(
       "Company",
       { type: "array", items: { type: "string" } },
@@ -447,14 +484,7 @@ export const openapi = {
         },
       }),
       Area: object({
-        area: object({
-          code: { type: "string" },
-          level: { type: "string", enum: ["city", "ward", "town_village", "small_area"] },
-          name: { type: "string" },
-          local_government_code: nullable("string"),
-          prefecture_code: { type: "string" },
-          parent_code: nullable("string"),
-        }),
+        area: areaRef,
         indicators: {
           oneOf: [indicators(CITY), indicators(SMALL)],
           description: "市区町村と小地域で指標が違う",
@@ -507,6 +537,21 @@ export const openapi = {
               },
               url: nullable("string"),
             }),
+          }),
+        },
+        source: ref("Source"),
+      }),
+      SimilarAreas: object({
+        area: areaRef,
+        results: {
+          type: "array",
+          items: object({
+            area: areaRef,
+            distance: {
+              type: "number",
+              description:
+                "指標のベクトルどうしの直線距離。0 以上で、小さいほど近い。同じバージョンの中で大小を比べるための値",
+            },
           }),
         },
         source: ref("Source"),

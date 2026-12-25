@@ -19,6 +19,8 @@ curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/co
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/companies/320193/financials?country=US"
 # 法人の出資の関係。出資している会社と、出資先の会社 (割合が 20% 以上の子会社と関連会社)
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/companies/1180301018771/relations?relation=subsidiary,affiliate&min_ratio=0.2"
+# 指標の組が近い町丁目
+curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/areas/13101008002/similar?limit=5"
 # 100 件までまとめて
 curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.io/v1/areas/batch -d '{"codes":["08220","13101"]}'
 # 地点 (緯度・経度)
