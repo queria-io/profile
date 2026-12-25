@@ -8,7 +8,6 @@ import {
   type Transport,
 } from "static-db-builder/client";
 
-import { INDEX_ROOT } from "./columns";
 import { search as area } from "./index-area.generated";
 import { search as company } from "./index-company.generated";
 import { search as point } from "./index-point.generated";
@@ -51,7 +50,7 @@ const opener = <const S extends typeof area | typeof company | typeof us | typeo
   const memory = new Map<string, unknown>();
   let loaded: { manifest: Manifest; at: number } | undefined;
   return async (env: IndexEnv, log: ReadLog) => {
-    const io = transport(env.INDEX, `${INDEX_ROOT}${name}/`, log);
+    const io = transport(env.INDEX, `${name}/`, log);
     const load = async () => {
       const manifest = await loadManifest(search.destination, io.files);
       loaded = { manifest, at: Date.now() };

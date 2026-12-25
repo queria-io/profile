@@ -21,7 +21,7 @@ curl http://localhost:8787/v1/areas/08220
 curl "http://localhost:8787/v1/points?lat=35.6812&lng=139.7671"
 ```
 
-手元の設定は、`cloudflare.config.ts` の `development` です。セルフホストと同じ内容です。索引は `https://assets.queria.io/profile-index/`、境界タイルは `https://assets.queria.io/boundaries/`、標高のデータセットは `https://data.queria.io/datasets/queria/elevation/` から、HTTP の Range で読みます。data.queria.io の上限は IP アドレスごとに 1 分 300 回のファイルの読みです。
+手元の設定は、`cloudflare.config.ts` の `development` です。セルフホストと同じ内容です。索引は `https://profile-index.queria.io/`、境界タイルは `https://assets.queria.io/boundaries/`、標高のデータセットは `https://data.queria.io/datasets/queria/elevation/` から、HTTP の Range で読みます。data.queria.io の上限は IP アドレスごとに 1 分 300 回のファイルの読みです。
 
 ## 索引（`index/`）
 
@@ -33,7 +33,7 @@ pnpm exec sdb build            # 公開のデータセットから手元に作�
 pnpm exec sdb build --update   # 列や引き方を変えたとき。src/index-us.generated.ts を書き換える
 ```
 
-`point` のビルドは 25 分ほどかかり、一時ファイルにディスクを 55GB ほど使います。R2 に置くのは `.github/workflows/index.yml` で、stg のバケット（`profile-index-stg`）に `node index/deploy.ts <名前>` で置きます。毎日データセットが新しくなった分だけを作り直し、`index/` を変えた PR でも動くので、マージの前に新しい形の索引がそろいます。本番のバケットには、`INDEX_BUCKET=queria-assets` を付けて同じコマンドを実行します。索引を置いてから Worker をデプロイしてください。
+`point` のビルドは 25 分ほどかかり、一時ファイルにディスクを 55GB ほど使います。R2 に置くのは `.github/workflows/index.yml` で、本番と stg が読むバケット `profile-index` に `node index/deploy.ts <名前>` で置きます。毎日データセットが新しくなった分だけを作り直し、`index/` を変えた PR でも動くので、マージの前に新しい形の索引がそろいます。索引を置いてから Worker をデプロイしてください。
 
 `lookup byte budget` でビルドが止まったら、エラーに出た表の `buckets` を `tables` の設定で増やします。
 

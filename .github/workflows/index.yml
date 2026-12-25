@@ -1,6 +1,6 @@
 name: Index
 
-# データセットが新しくなっていたら、API が読む索引 (index/) を作り直して stg の R2 に置く
+# データセットが新しくなっていたら、API が読む索引 (index/) を作り直して R2 (profile-index) に置く。本番と stg が同じ索引を読む
 on:
   schedule:
     - cron: "0 1 * * *"
@@ -42,7 +42,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node index/deploy.ts ${{ matrix.name }}
         env:
-          INDEX_BUCKET: profile-index-stg
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
