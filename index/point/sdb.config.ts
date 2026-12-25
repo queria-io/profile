@@ -37,8 +37,6 @@ export default {
     liquefaction: { byMesh: exact("mesh_code") },
     coverage: { all: all({ order: ["layer", "area_code", "as_of"] }) },
   },
-  // 洪水は区画が多く、自動の 65,536 個の分け方では 1 回に読む量が上限の 64 KiB を超えるファイルが出る
-  tables: { flood_at: { layout: { buckets: 131_072 } } },
   host: host("point"),
   output: output("point"),
 };
