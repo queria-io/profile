@@ -1,6 +1,6 @@
-// 索引を作り直して R2 に置く: node index/deploy.ts <area|similar|company|company_page|company_data|crop|policy|us|point>
+// 索引を作り直して R2 に置く: node index/deploy.ts <area|similar|company|company_page|company_data|crop|policy|facility_page|us|point>
 // 使っている索引がデータセットの最新のバージョンなら何もしない。
-// tables.py があるもの (company_data・crop・policy) は多くの表から作るので、毎回作り直す (元の表は TABLES_DIR にある)
+// tables.py があるもの (company_data・crop・policy・facility_page) は多くの表から作るので、毎回作り直す (元の表は TABLES_DIR にある)
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
@@ -15,7 +15,7 @@ const DATASETS = {
   point: "point_profile",
 };
 
-const FROM_TABLES = ["company_data", "crop", "policy"];
+const FROM_TABLES = ["company_data", "crop", "policy", "facility_page"];
 
 const isIndex = (name: string): name is keyof typeof DATASETS => Object.hasOwn(DATASETS, name);
 
