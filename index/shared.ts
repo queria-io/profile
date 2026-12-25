@@ -17,6 +17,12 @@ export const dataset = (name: string, queries: Record<string, string>): SourcePl
     queries,
   );
 
+/** tables.py が TABLES_DIR に書いた Parquet から、SQL で索引の表を作る */
+export const tables = (queries: Record<string, string>): SourcePlugin => {
+  if (!process.env.TABLES_DIR) throw new Error("TABLES_DIR is not set");
+  return views(folder(process.env.TABLES_DIR), queries);
+};
+
 /**
  * 索引を置く R2 (cloudflare.config.ts の INDEX)。sdb deploy は環境変数 R2_ACCESS_KEY_ID と R2_SECRET_ACCESS_KEY も読む。
  * テスト (index/fixture.ts) は手元のフォルダーに置く
