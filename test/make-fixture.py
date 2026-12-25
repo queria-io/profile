@@ -12,11 +12,12 @@ AREA_PROFILE・COMPANY_PROFILE に DuckLake の ATTACH の文字列を渡す
 
 import os
 from pathlib import Path
+from urllib.request import urlopen
 
 import duckdb
 
 OUT = Path(__file__).parent / "fixture"
-PUBLIC = "ducklake:https://data.queria.io/datasets/queria/{}/ducklake.duckdb"
+ROOT = "https://data.queria.io/datasets/queria/"
 
 # つくば市・横浜市・横浜市鶴見区・特別区部・千代田区と、その町丁目の一部
 CITY_CODES = ["08220", "14100", "14101", "13100", "13101"]
@@ -28,13 +29,26 @@ US_COMPANIES = "cik LIKE '%193'"
 
 con = duckdb.connect()
 con.execute("INSTALL ducklake; LOAD ducklake; INSTALL sqlite; LOAD sqlite; INSTALL httpfs; LOAD httpfs")
-con.execute(f"ATTACH '{os.environ.get('AREA_PROFILE', PUBLIC.format('area_profile'))}' AS ap (READ_ONLY)")
-con.execute(f"ATTACH '{os.environ.get('COMPANY_PROFILE', PUBLIC.format('company_profile'))}' AS cp (READ_ONLY)")
-con.execute(f"ATTACH '{os.environ.get('US_FILINGS', PUBLIC.format('us_filings'))}' AS us (READ_ONLY)")
+
+
+def attach(alias, dataset):
+    """公開中の最新のバージョンを読む。環境変数 (AREA_PROFILE など) があればそのカタログを読む"""
+    local = os.environ.get(dataset.upper())
+    root = f"{ROOT}{dataset}/"
+    version = "" if local else urlopen(f"{root}refs/heads/main").read().decode().strip()
+    source = local or f"ducklake:{root}versions/{version}/metadata.db"
+    options = "READ_ONLY" if local else f"READ_ONLY, DATA_PATH '{root}tables/', OVERRIDE_DATA_PATH true"
+    con.execute(f"ATTACH '{source}' AS {alias} ({options})")
+
+
+attach("ap", "area_profile")
+attach("cp", "company_profile")
+attach("us", "us_filings")
 
 TABLES = {
     "area_profile/indicators_by_city": f"ap.profile.indicators_by_city WHERE city_code IN ({', '.join(repr(c) for c in CITY_CODES)}) ORDER BY city_code",
     "area_profile/indicators_by_small_area": f"ap.profile.indicators_by_small_area WHERE {SMALL_AREA} ORDER BY key_code",
+    "area_profile/population_by_area": f"ap.profile.population_by_area WHERE area_code IN ({', '.join(repr(c) for c in CITY_CODES)}) ORDER BY area_code, source, reference_date",
     "company_profile/companies": f"cp.profile.companies WHERE {COMPANIES} ORDER BY legal_entity_number",
     "company_profile/financials": f"cp.profile.financials WHERE {COMPANIES} ORDER BY legal_entity_number, period_end, disclosed_at, document_id",
     "us_filings/company_financial_history": f"us.filings.company_financial_history WHERE {US_COMPANIES} ORDER BY cik, period_end, disclosed_at",

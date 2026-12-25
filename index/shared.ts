@@ -23,12 +23,11 @@ export const dataset = (name: string, queries: Record<string, string>): SourcePl
  */
 export const host = (name: string) =>
   FIXTURE_INDEX_DIR
-    ? local(join(FIXTURE_INDEX_DIR, name), { versioned: true, latencyMs: 30 })
+    ? local(join(FIXTURE_INDEX_DIR, name), { versioned: true })
     : r2({
         accountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? "",
         bucket: "profile-index",
         prefix: `${name}/`,
-        latencyMs: 30,
       });
 
 export const output = (name: string) =>

@@ -63,7 +63,7 @@ const opener = <const S extends typeof area | typeof company | typeof us | typeo
     }
     const manifest = known?.manifest ?? (await load());
     const db = await createClient<S["indexes"]>(search, { ...io, manifest, memory });
-    return { version: manifest.version, db };
+    return { version: manifest.sourceVersion, db };
   };
 };
 
