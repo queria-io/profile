@@ -1,20 +1,11 @@
-import { env, exports } from "cloudflare:workers";
-import { beforeAll, describe, expect, it } from "vitest";
+import { exports } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
 
 import { parseAsOf } from "../src/financials";
-// Toyota's reports in shard 771, plus a made-up correction of the year to 2026-03 filed on 2026-07-10
-import files from "virtual:fixture";
-
 const BASE = "https://profile.test/v1/companies";
 const TOYOTA = "1180301018771";
 /** 2026 年 3 月期の有価証券報告書を 2026-06-18 に訂正した会社 (同じ shard の実在の行) */
 const AMENDED = "5010001008771";
-
-beforeAll(async () => {
-  await Promise.all(
-    Object.entries(files).map(([path, body]) => env.DATA.put(`fixture/${path}`, body)),
-  );
-});
 
 type Period = {
   period_end: string;

@@ -1,18 +1,9 @@
-import { env, exports } from "cloudflare:workers";
-import { beforeAll, describe, expect, it } from "vitest";
-
-// test/make-fixture.py が area_profile と company_profile から取り出した数行
-import files from "virtual:fixture";
+import { exports } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
 
 import { CITY, indicators, SMALL } from "../src/indicators";
 
 const BASE = "https://profile.test/v1";
-
-beforeAll(async () => {
-  await Promise.all(
-    Object.entries(files).map(([path, body]) => env.DATA.put(`fixture/${path}`, body)),
-  );
-});
 
 const get = (path: string) => exports.default.fetch(`${BASE}${path}`);
 const post = (path: string, body: unknown) =>
@@ -36,6 +27,7 @@ describe("未定義のパラメータ", () => {
     "/areas/08220",
     "/companies/1180301018771",
     "/companies/1180301018771/financials?country=JP",
+    "/companies/1180301018771/relations",
     "/points?latitude=36&longitude=140",
   ])("GET %s で未知のクエリを拒否する", async (path) => {
     const response = await get(`${path}${path.includes("?") ? "&" : "?"}extra=1`);
@@ -120,7 +112,10 @@ describe("地域", () => {
       name: "つくば市",
       local_government_code: "082201",
     });
-    expect(body.source).toMatchObject({ dataset: "queria/area_profile", version: "fixture" });
+    expect(body.source).toMatchObject({
+      dataset: "queria/area_profile",
+      version: expect.any(String),
+    });
     expect(body.source.attribution).toContain("国勢調査");
     expect(body.indicators.census_population).toMatchObject({
       as_of: "2025",

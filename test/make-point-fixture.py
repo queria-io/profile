@@ -1,8 +1,7 @@
-"""地点の属性のテストのデータ (test/fixture/point/ と point_profile.json) を作る。
+"""地点の属性のテストのデータ (test/fixture/point_profile/ と boundaries.pmtiles) を作る。
 
 dbt compile で組み立てた point_profile のモデルの SQL を、元のデータセットを数か所の範囲に絞って流し、
-データセットと同じ分け方 (mesh1_code、浸水はさらに hazard) と行グループ (2,048 行) で Parquet に書く。
-目録 (point_profile.json) は src/source.ts の fromManifest が読む形。
+表ごとに 1 つの Parquet に書く。index/fixture.ts がここから索引を作る。
 
     uv run dbt compile
     uv run --with duckdb --with pmtiles python test/make-point-fixture.py
@@ -11,8 +10,6 @@ dbt compile で組み立てた point_profile のモデルの SQL を、元のデ
 鎌倉市 (津波)、福生市 (内水・土砂災害) の 4 か所
 """
 
-import json
-import shutil
 from pathlib import Path
 
 import duckdb
@@ -67,31 +64,9 @@ def model(name: str) -> str:
     return sql
 
 
-def write(name: str, partition: str | None) -> list[str]:
-    target = OUT / "point" / name
-    options = "FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 2048"
-    if partition:
-        con.execute(
-            f"COPY ({model(name)}) TO '{target}' ({options}, PARTITION_BY ({partition}), WRITE_PARTITION_COLUMNS true)"
-        )
-        return sorted(p.relative_to(OUT).as_posix() for p in target.rglob("*.parquet"))
-    con.execute(f"COPY ({model(name)}) TO '{target}.parquet' ({options})")
-    return [f"point/{name}.parquet"]
-
-
-shutil.rmtree(OUT / "point", ignore_errors=True)
-(OUT / "point").mkdir(parents=True)
-tables = {
-    f"main.{name}": write(name, partition)
-    for name, partition in [
-        ("use_district", "mesh1_code"),
-        ("inundation", "mesh1_code, hazard"),
-        ("liquefaction", "mesh1_code"),
-        ("landslide", "mesh1_code"),
-        ("coverage", None),
-    ]
-}
-(OUT / "point_profile.json").write_text(json.dumps({"version": "fixture", "tables": tables}, indent=2) + "\n")
+(OUT / "point_profile").mkdir(parents=True, exist_ok=True)
+for name in ["use_district", "inundation", "liquefaction", "landslide", "coverage"]:
+    con.execute(f"COPY ({model(name)}) TO '{OUT / 'point_profile' / name}.parquet' (FORMAT parquet, COMPRESSION zstd)")
 
 # 境界タイル (geocoder と同じファイル) から、テストの点の入るタイルだけを取り出して
 # test/fixture/boundaries.pmtiles にする。src/boundary.ts が読むズーム (都道府県 10・市区町村 12・小地域 13)
