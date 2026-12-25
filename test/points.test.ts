@@ -14,7 +14,11 @@ type Depth = { depth_label: string; depth_min: number | null; depth_max: number 
 type Point = {
   point: { latitude: number; longitude: number };
   use_district: Item & { value: { use_district: string; floor_area_ratio: number } | null };
-  inundation: Record<"flood" | "pluvial_flood" | "storm_surge" | "tsunami", Item>;
+  inundation: Record<
+    "flood" | "pluvial_flood" | "storm_surge" | "tsunami" | "flood_duration",
+    Item
+  >;
+  flood_collapse: Item;
   landslide: Item & { value: { zone_type: string }[] | null };
   liquefaction: Item & { value: { liquefaction_note: string } | null };
   elevation: Item & { value: { elevation: number } | null };
@@ -182,6 +186,45 @@ describe("地点", () => {
       version: expect.any(String),
     });
     expect(body.source.attribution).toContain("国土数値情報");
+  });
+
+  it("浸水継続時間は最も長い区分と河川ごとの区分を、家屋倒壊は点を含む区域を返す", async () => {
+    const include = "flood_duration,flood_collapse";
+    const koto = await get(139.831455, 35.679165, include);
+    expect(koto.inundation.flood_duration).toEqual({
+      value: {
+        duration_label: "336時間以上672時間未満",
+        duration_rank: 6,
+        rivers: [
+          { river_name: "荒川", duration_label: "336時間以上672時間未満", duration_rank: 6 },
+        ],
+      },
+      covered: true,
+      as_of: "2025",
+      source: "nlftp.hazard.flood_duration_areas",
+    });
+    // 区域の外。河川ごとに作られていて、収録を地域で判定できない
+    expect(koto.flood_collapse).toEqual({
+      value: null,
+      covered: null,
+      as_of: null,
+      source: "nlftp.hazard.flood_collapse_areas",
+    });
+
+    const fussa = await get(139.331476, 35.730387, include);
+    expect(fussa.inundation.flood_duration.value).toMatchObject({
+      duration_rank: 1,
+      rivers: [{ river_name: "多摩川" }, { river_name: "大栗川" }, { river_name: "浅川" }],
+    });
+    expect(fussa.flood_collapse).toMatchObject({
+      value: { zones: [{ river_name: "多摩川", hazard_class: 1, hazard_label: "氾濫流" }] },
+      covered: true,
+      as_of: "2025",
+    });
+
+    const base = await get(139.331476, 35.730387);
+    expect(Object.keys(base.inundation)).toEqual(["flood"]);
+    expect(base).not.toHaveProperty("flood_collapse");
   });
 
   it("江東区: 重なる浸水の区域から最も深いものを返し、洪水は河川ごとにも返す", async () => {

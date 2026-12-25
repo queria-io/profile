@@ -19,6 +19,8 @@ curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/co
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/companies/320193/financials?country=US"
 # 法人の出資の関係。出資している会社と、出資先の会社 (割合が 20% 以上の子会社と関連会社)
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/companies/1180301018771/relations?relation=subsidiary,affiliate&min_ratio=0.2"
+# 指標の組が近い町丁目
+curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/areas/13101008002/similar?limit=5"
 # 100 件までまとめて
 curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.io/v1/areas/batch -d '{"codes":["08220","13101"]}'
 # 地点 (緯度・経度)
@@ -60,12 +62,16 @@ API キーは `Authorization: Bearer` で渡します。`key` のクエリで渡
 | `pluvial_flood` | 内水 | `inundation.pluvial_flood` |
 | `storm_surge` | 高潮 | `inundation.storm_surge` |
 | `tsunami` | 津波 | `inundation.tsunami` |
+| `flood_duration` | 洪水の浸水継続時間（想定最大規模） | `inundation.flood_duration` |
+| `flood_collapse` | 家屋倒壊等氾濫想定区域（氾濫流・河岸侵食） | `flood_collapse` |
 | `landslide` | 土砂災害 | `landslide` |
 | `liquefaction` | 液状化 | `liquefaction` |
 
 指定した項目は値がなくても `value: null` と収録状況の `covered` を返します。指定しなかった追加項目のキーは省きます。未定義の名前があるとリクエスト全体が HTTP 400 (`invalid_request`) になります。
 
-地点バッチは `include` にかかわらず 50 件までです。データの読み取りは 1 地点あたり既定で 4〜5 回、全指定で 9 回ほどです。
+地点バッチは `include` にかかわらず 50 件までです。データの読み取りは 1 地点あたり既定で 4〜5 回、全指定で 11 回ほどです。
+
+`inundation.flood_duration.value` は最も長い区分の `duration_label`（元のデータの表記）と `duration_rank`（1〜7、大きいほど長い）で、`rivers` に河川ごとの区分を長い順に並べます。`flood_collapse.value.zones` は点を含む区域で、`river_name`・`hazard_class`（1 は氾濫流、2 は河岸侵食）・`hazard_label` を返します。どちらも区域の外は `value: null`、`covered` は洪水と同じく `null` です。
 
 ## セルフホスト
 

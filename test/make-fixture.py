@@ -48,6 +48,7 @@ attach("us", "us_filings")
 TABLES = {
     "area_profile/indicators_by_city": f"ap.profile.indicators_by_city WHERE city_code IN ({', '.join(repr(c) for c in CITY_CODES)}) ORDER BY city_code",
     "area_profile/indicators_by_small_area": f"ap.profile.indicators_by_small_area WHERE {SMALL_AREA} ORDER BY key_code",
+    "area_profile/small_area_features": f"ap.profile.small_area_features WHERE {SMALL_AREA} ORDER BY key_code",
     "area_profile/population_by_area": f"ap.profile.population_by_area WHERE area_code IN ({', '.join(repr(c) for c in CITY_CODES)}) ORDER BY area_code, source, reference_date",
     "company_profile/companies": f"cp.profile.companies WHERE {COMPANIES} ORDER BY legal_entity_number",
     "company_profile/financials": f"cp.profile.financials WHERE {COMPANIES} ORDER BY legal_entity_number, period_end, disclosed_at, document_id",

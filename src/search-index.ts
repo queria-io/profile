@@ -11,6 +11,7 @@ import {
 import { search as area } from "./index-area.generated";
 import { search as company } from "./index-company.generated";
 import { search as point } from "./index-point.generated";
+import { search as similar } from "./index-similar.generated";
 import { search as us } from "./index-us.generated";
 import type { ReadLog } from "./parquet";
 
@@ -43,7 +44,9 @@ const transport = (bucket: R2Bucket, root: string, log: ReadLog) =>
  * 読み直しに失敗したら前のバージョンを使い続ける。ほかの要求が始めた読み取りは Workers では待てないので、
  * 読み終えたものだけを覚える
  */
-const opener = <const S extends typeof area | typeof company | typeof us | typeof point>(
+const opener = <
+  const S extends typeof area | typeof company | typeof us | typeof point | typeof similar,
+>(
   name: string,
   search: S,
 ) => {
@@ -71,8 +74,10 @@ export const openArea = opener("area", area);
 export const openCompany = opener("company", company);
 export const openUs = opener("us", us);
 export const openPoint = opener("point", point);
+export const openSimilar = opener("similar", similar);
 
 export type AreaIndex = Awaited<ReturnType<typeof openArea>>;
 export type CompanyIndex = Awaited<ReturnType<typeof openCompany>>;
 export type UsIndex = Awaited<ReturnType<typeof openUs>>;
 export type PointIndex = Awaited<ReturnType<typeof openPoint>>;
+export type SimilarIndex = Awaited<ReturnType<typeof openSimilar>>;
