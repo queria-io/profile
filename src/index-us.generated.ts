@@ -60,7 +60,7 @@ export const search = {
       byId: columns.financials.cik,
     }),
   },
-  destination: {"host":{"delivery":"versioned","maxFiles":null,"maxFile":1073741824,"range":true,"latencyMs":30},"path":"data","manifest":"manifest.json","pin":{"current":"b268f8adae3f63b2"}},
+  destination: {"host":{"delivery":"versioned","maxFiles":null,"maxFile":1073741824,"range":true},"path":"data","manifest":"manifest.json","pin":{"current":"b268f8adae3f63b2"}},
 } as const;
 
 /** Client passed to check.expect and check.answer. */

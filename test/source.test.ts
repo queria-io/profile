@@ -6,46 +6,43 @@ import { data } from "virtual:fixture";
 import { readAll } from "../src/parquet";
 import { filesOf, loadIndex, storeAt } from "../src/source";
 
-// 本番と同じ FDL のリポジトリの形 (fdl.json・refs・versions/<ID>/tables.json) を R2 に置いて、fdl-js で読めるか確かめる。
-// _tabledoc は説明を直すたびに削除ファイルができるが、読まないテーブルなので一覧の読み込みを止めない
+// 本番と同じ FDL のデータセットの形 (datapackage.json・commits/<ID>.json) を R2 に置いて、fdl-js で読めるか確かめる
 const ROOT = "repo/";
 const ID = "01a21528-e027-797d-8275-97ae1edd1729";
+const COMMIT = `commits/${ID}.json`;
 const tiles = data["fixture/elevation/tiles.parquet"];
 
 beforeAll(async () => {
   const put = (key: string, body: string | ArrayBuffer) => env.DATA.put(ROOT + key, body);
   await Promise.all([
-    put("fdl.json", JSON.stringify({ fdl: "0.1", id: "repo", data_dir: "tables/" })),
-    put("refs/heads/main", ID),
-    put(`versions/${ID}/version.json`, JSON.stringify({ fdl: "0.1", id: ID })),
     put(
-      `versions/${ID}/tables.json`,
+      "datapackage.json",
+      JSON.stringify({ resources: [{ path: COMMIT, "fdl:version": "1.0.0", "fdl:commit": ID }] }),
+    ),
+    put(
+      COMMIT,
       JSON.stringify({
-        tables: {
-          "main.tiles": {
-            // 列の定義を書かないと、fdl-js は列を名前で探す (テストの Parquet は field_id を持たない)
-            files: [{ path: "main/tiles/a.parquet", rows: 3, bytes: tiles.byteLength }],
-          },
-          "_tabledoc.columns": {
-            files: [
-              {
-                path: "_tabledoc/columns/b.parquet",
-                rows: 1,
-                bytes: 1,
-                deletes: { path: "_tabledoc/columns/c.parquet", rows: 1, bytes: 1 },
-              },
+        $schema: "https://fdl.queria.io/profiles/2/datapackage.json",
+        "fdl:commit": ID,
+        created: "2026-12-25T00:00:00Z",
+        resources: [
+          {
+            name: "main.tiles",
+            // テストの Parquet は field_id を持たないので、fdl-js は列を名前で探す
+            schema: { fields: [{ name: "name", "fdl:id": 1, "fdl:type": "varchar" }] },
+            "fdl:files": [
+              { path: "tables/main/tiles/a.parquet", rows: 3, bytes: tiles.byteLength },
             ],
-            columns: [],
           },
-        },
+        ],
       }),
     ),
     put("tables/main/tiles/a.parquet", tiles),
   ]);
 });
 
-describe("FDL のリポジトリ", () => {
-  it("refs/heads/main が指すバージョンの tables.json からテーブルのファイルを引いて読む", async () => {
+describe("FDL のデータセット", () => {
+  it("最新のバージョンの目録からテーブルのファイルを引いて読む", async () => {
     const index = await loadIndex(storeAt(env), ROOT);
     expect(index.version).toBe(ID);
     const [ref] = filesOf(index, "main.tiles");

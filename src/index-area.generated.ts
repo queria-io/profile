@@ -169,7 +169,7 @@ export const search = {
       byCode: columns.small_areas.key_code,
     }),
   },
-  destination: {"host":{"delivery":"versioned","maxFiles":null,"maxFile":1073741824,"range":true,"latencyMs":30},"path":"data","manifest":"manifest.json","pin":{"current":"9a985d820e9ce159"}},
+  destination: {"host":{"delivery":"versioned","maxFiles":null,"maxFile":1073741824,"range":true},"path":"data","manifest":"manifest.json","pin":{"current":"9a985d820e9ce159"}},
 } as const;
 
 /** Client passed to check.expect and check.answer. */

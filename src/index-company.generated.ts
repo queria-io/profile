@@ -118,7 +118,7 @@ export const search = {
       byId: columns.financials.legal_entity_number,
     }),
   },
-  destination: {"host":{"delivery":"versioned","maxFiles":null,"maxFile":1073741824,"range":true,"latencyMs":30},"path":"data","manifest":"manifest.json","pin":{"current":"f2c5eb82aa4949d4"}},
+  destination: {"host":{"delivery":"versioned","maxFiles":null,"maxFile":1073741824,"range":true},"path":"data","manifest":"manifest.json","pin":{"current":"f2c5eb82aa4949d4"}},
 } as const;
 
 /** Client passed to check.expect and check.answer. */

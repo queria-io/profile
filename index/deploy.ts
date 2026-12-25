@@ -3,6 +3,8 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
+import { httpStore, open } from "@queria-io/fdl";
+
 import { host } from "./shared.ts";
 
 const DATASETS = {
@@ -20,15 +22,8 @@ if (!isIndex(name))
 
 const { search } = await import(`../src/index-${name}.generated.ts`);
 
-const mainVersion = async () => {
-  const url = `https://data.queria.io/datasets/queria/${DATASETS[name]}/refs/heads/main`;
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${response.status} ${url}`);
-  return (await response.text()).trim();
-};
-
 const [latest, current] = await Promise.all([
-  mainVersion(),
+  open(httpStore(`https://data.queria.io/datasets/queria/${DATASETS[name]}/`)),
   host(name).storage?.().read(`current/${search.destination.pin.current}.json`),
 ]);
 
@@ -38,7 +33,10 @@ const sdb = (...args: string[]) =>
     stdio: "inherit",
   });
 
-if (current && JSON.parse(new TextDecoder().decode(current.data)).versions[0].version === latest) {
+if (
+  current &&
+  JSON.parse(new TextDecoder().decode(current.data)).versions[0].version === latest.commit
+) {
   console.log(`${name} is up to date`);
 } else {
   sdb("deploy");

@@ -133,7 +133,7 @@ export const search = {
       { namespace: "coverage" },
     ),
   },
-  destination: {"host":{"delivery":"versioned","maxFiles":null,"maxFile":1073741824,"range":true,"latencyMs":30},"path":"data","manifest":"manifest.json","pin":{"current":"755bbca1a8076004"}},
+  destination: {"host":{"delivery":"versioned","maxFiles":null,"maxFile":1073741824,"range":true},"path":"data","manifest":"manifest.json","pin":{"current":"755bbca1a8076004"}},
 } as const;
 
 /** Client passed to check.expect and check.answer. */

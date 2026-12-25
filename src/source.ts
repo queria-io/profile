@@ -1,6 +1,6 @@
 // データセットのファイルの置き場を引く。Worker が知るのはデータセットの名前 (data.queria.io の datasets/所有者/名前/) だけにする。
-//   - 「…/」: FDL のデータセット。refs/heads/main が指すバージョンの tables.json (テーブルごとのファイル一覧) を
-//     @queria-io/fdl で引く。毎月の Sync で main が進めば、デプロイなしで読む先が切り替わる。削除ファイルと列の改名も @queria-io/fdl が読む
+//   - 「…/」: FDL のデータセット。最新のバージョンの目録 (テーブルごとのファイル一覧) を
+//     @queria-io/fdl で引く。新しいバージョンが公開されれば、デプロイなしで読む先が切り替わる。削除ファイルと列の改名も @queria-io/fdl が読む
 //   - 「….json」: 目録 ({ "version", "tables": { "profile.indicators_by_city": ["profile/indicators_by_city/a.parquet"] } })。パスは目録からの相対。テスト用
 import {
   type DataFile,
@@ -85,8 +85,8 @@ const manifests = new Map<string, Promise<Index>>();
 const mains = new Map<string, Followed<Index>>();
 
 /**
- * 置き場の索引のファイル一覧。覚えている refs/heads/main のバージョンですぐ答え、refs は waitUntil で裏で読み直す。
- * Sync で main が進めば次の問い合わせから新しいバージョンを読み、読み直しに失敗したら前の一覧を使い続ける。
+ * 置き場の索引のファイル一覧。覚えているバージョンですぐ答え、バージョンの一覧は waitUntil で裏で読み直す (多くて 1 分に 1 回)。
+ * 新しいバージョンが公開されれば次の問い合わせから新しいバージョンを読み、読み直しに失敗したら前の一覧を使い続ける。
  * 目録 (….json) はテストで使い、中身は変わらないので isolate の中で 1 回だけ読む
  */
 export const loadIndex = async (
@@ -108,7 +108,7 @@ export const loadIndex = async (
   if (!followed) {
     const store = at(source);
     followed = follow(store, (v) => ({
-      version: v.record.id,
+      version: v.commit,
       store,
       tables: Object.fromEntries(tableNames(v).map((t) => [t, tableFiles(v, t) ?? []])),
     }));

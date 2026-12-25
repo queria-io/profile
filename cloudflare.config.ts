@@ -23,7 +23,7 @@ const ASSETS = bindings.r2({ name: "queria-assets" });
 const INDEX_STG = bindings.r2({ name: "profile-index-stg" });
 
 // データセットは data.queria.io を名前で、data-gateway へのサービスバインディングで読む。entrypoint の Internal は
-// Queria の API の Worker 用の入口で、トークンなしで公開データを読める。refs/heads/main が指すバージョンを読む (src/source.ts)
+// Queria の API の Worker 用の入口で、トークンなしで公開データを読める。最新のバージョンを読む (src/source.ts)
 const GATEWAY = bindings.worker({ worker: "queria-data-gateway", exportName: "Internal" });
 
 export default defineConfig(({ mode }) => {
