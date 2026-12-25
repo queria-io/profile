@@ -30,6 +30,20 @@ export const COMPANY_KEYS = [
   "assignment_date",
 ];
 
+/** Columns of a relation between two companies, besides the two companies themselves */
+export const RELATION_KEYS = [
+  "relation",
+  "category",
+  "voting_rights_ratio",
+  "shareholding_ratio",
+  "ratio",
+  "is_trust_account",
+  "match_method",
+  "period_end",
+  "holder_document_id",
+  "investee_document_id",
+];
+
 /** Columns of the reports that both countries have */
 export const REPORT_KEYS = [
   "fiscal_year",

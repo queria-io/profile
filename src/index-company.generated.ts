@@ -100,12 +100,30 @@ const columns = {
     equity_ratio: nullable(real()),
     revenue_growth: nullable(real()),
   }),
+  relations: table({
+    company: text(),
+    name: text(),
+    role: text(),
+    other_id: nullable(text()),
+    other_name: text(),
+    relation: text(),
+    category: nullable(text()),
+    voting_rights_ratio: nullable(real()),
+    shareholding_ratio: nullable(real()),
+    ratio: nullable(real()),
+    is_trust_account: boolean(),
+    match_method: nullable(text()),
+    period_end: date(),
+    holder_document_id: nullable(text()),
+    investee_document_id: nullable(text()),
+  }),
 };
 
 /** Row types by table. */
 export type Rows = {
   companies: InferRow<typeof columns.companies>;
   financials: InferRow<typeof columns.financials>;
+  relations: InferRow<typeof columns.relations>;
 };
 
 /** Pass to createClient from static-db-builder/client. */
@@ -117,8 +135,11 @@ export const search = {
     financials: sstable(columns.financials, {
       byId: columns.financials.legal_entity_number,
     }),
+    relations: sstable(columns.relations, {
+      byCompany: columns.relations.company,
+    }),
   },
-  destination: {"host":{"delivery":"versioned","maxFiles":null,"maxFile":1073741824,"range":true,"latencyMs":30},"path":"data","manifest":"manifest.json","pin":{"current":"f2c5eb82aa4949d4"}},
+  destination: {"host":{"delivery":"versioned","maxFiles":null,"maxFile":1073741824,"range":true,"latencyMs":30},"path":"data","manifest":"manifest.json","pin":{"current":"a79feef2489d7da0"}},
 } as const;
 
 /** Client passed to check.expect and check.answer. */

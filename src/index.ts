@@ -13,6 +13,7 @@ import { type ReadLog } from "./parquet";
 import { MAX_POINT_BATCH, pointInclude } from "./point-options";
 import { findPoint, type PointEnv, pointSources } from "./points";
 import { findAreas, findCompanies } from "./profile";
+import { checkRequest as checkRelations, findRelations } from "./relations";
 import { openArea, openCompany, openUs } from "./search-index";
 
 export type Env = PointEnv &
@@ -172,6 +173,30 @@ app.get("/v1/companies/:id/financials", async (c) => {
   const open = country === "US" ? openUs : openCompany;
   const index = await open(envOf(c), c.get("log"));
   const found = await findFinancials(index, checked.id, country, checked.t);
+  return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
+});
+
+const RELATION_QUERY = [
+  "role",
+  "relation",
+  "min_ratio",
+  "include_trust_accounts",
+  "limit",
+] as const;
+
+/** /v1/companies/{legal_entity_number}/relations (src/relations.ts) */
+app.get("/v1/companies/:id/relations", async (c) => {
+  rejectUnknown(new URL(c.req.url).searchParams, RELATION_QUERY);
+  const query = Object.fromEntries(
+    RELATION_QUERY.map((name) => [name, c.req.query(name) ?? null]),
+  ) as Record<(typeof RELATION_QUERY)[number], string | null>;
+  const filter = checkRelations(c.req.param("id"), query);
+  if ("error" in filter) return reject("invalid_request", filter.error.message);
+  const found = await findRelations(
+    await openCompany(envOf(c), c.get("log")),
+    c.req.param("id"),
+    filter,
+  );
   return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
 });
 
