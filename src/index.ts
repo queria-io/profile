@@ -14,7 +14,8 @@ import { MAX_POINT_BATCH, pointInclude } from "./point-options";
 import { findPoint, type PointEnv, pointSources } from "./points";
 import { findAreas, findCompanies } from "./profile";
 import { checkRequest as checkRelations, findRelations } from "./relations";
-import { openArea, openCompany, openUs } from "./search-index";
+import { openArea, openCompany, openSimilar, openUs } from "./search-index";
+import { checkRequest as checkSimilar, findSimilar } from "./similar";
 
 export type Env = PointEnv &
   ApiBindings & {
@@ -194,6 +195,21 @@ app.get("/v1/companies/:id/relations", async (c) => {
     await openCompany(envOf(c), c.get("log")),
     c.req.param("id"),
     filter,
+  );
+  return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
+});
+
+/** /v1/areas/{code}/similar?limit= (src/similar.ts) */
+app.get("/v1/areas/:code/similar", async (c) => {
+  rejectUnknown(new URL(c.req.url).searchParams, ["limit"]);
+  const code = c.req.param("code");
+  const checked = checkSimilar(code, c.req.query("limit") ?? null);
+  if ("error" in checked) return reject("invalid_request", checked.error.message);
+  const found = await findSimilar(
+    await openSimilar(envOf(c), c.get("log")),
+    () => openArea(envOf(c), c.get("log")),
+    code,
+    checked.limit,
   );
   return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
 });

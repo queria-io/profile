@@ -12,6 +12,7 @@ describe("仕様書", () => {
     expect(Object.keys(spec.paths).sort()).toEqual([
       "/v1/areas/batch",
       "/v1/areas/{code}",
+      "/v1/areas/{code}/similar",
       "/v1/companies/batch",
       "/v1/companies/{id}/financials",
       "/v1/companies/{legal_entity_number}",

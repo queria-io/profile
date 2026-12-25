@@ -1,4 +1,4 @@
-// 索引を作り直して R2 に置く: node index/deploy.ts <area|company|company_page|us|point>
+// 索引を作り直して R2 に置く: node index/deploy.ts <area|similar|company|company_page|us|point>
 // 使っている索引がデータセットの最新のバージョンなら何もしない
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -7,6 +7,7 @@ import { host } from "./shared.ts";
 
 const DATASETS = {
   area: "area_profile",
+  similar: "area_profile",
   company: "company_profile",
   company_page: "company_profile",
   us: "us_filings",
