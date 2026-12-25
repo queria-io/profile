@@ -20,7 +20,7 @@ export const dataset = (name: string, queries: Record<string, string>): SourcePl
   );
 
 /**
- * 索引を置く R2。sdb deploy は環境変数 R2_ACCESS_KEY_ID と R2_SECRET_ACCESS_KEY も読む。
+ * 索引を置く R2。バケットは INDEX_BUCKET で選ぶ (既定は stg)。sdb deploy は環境変数 R2_ACCESS_KEY_ID と R2_SECRET_ACCESS_KEY も読む。
  * テスト (index/fixture.ts) は手元のフォルダーに置く
  */
 export const host = (name: string) =>
@@ -28,7 +28,7 @@ export const host = (name: string) =>
     ? local(join(FIXTURE_INDEX_DIR, name), { versioned: true, latencyMs: 30 })
     : r2({
         accountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? "",
-        bucket: process.env.INDEX_BUCKET ?? "queria-assets",
+        bucket: process.env.INDEX_BUCKET ?? "profile-index-stg",
         prefix: `${INDEX_ROOT}${name}/`,
         latencyMs: 30,
       });

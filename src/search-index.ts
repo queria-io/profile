@@ -1,4 +1,4 @@
-// 索引 (index/ の設定から sdb build で作る) を、R2 の queria-assets か公開の URL から読む。
+// 索引 (index/ の設定から sdb build で作る) を、R2 か公開の URL から読む。
 // 索引はデータセットごとに 1 つで、今使うバージョンは索引の current/ が指す。sdb deploy で切り替えると、Worker の
 // デプロイなしで読む先が替わる。検索の結果の型は、索引と一緒に作られる src/index-*.generated.ts が決める
 import {
@@ -16,8 +16,8 @@ import { search as us } from "./index-us.generated";
 import type { ReadLog } from "./parquet";
 
 export type IndexEnv = {
-  /** 索引と境界タイルの置き場 (R2 の queria-assets) */
-  ASSETS: R2Bucket;
+  /** 索引の置き場 (R2、cloudflare.config.ts) */
+  INDEX: R2Bucket;
   /** 応答のあとも裏の処理を続ける (ctx.waitUntil) */
   waitUntil?: (p: Promise<unknown>) => void;
 };
@@ -51,7 +51,7 @@ const opener = <const S extends typeof area | typeof company | typeof us | typeo
   const memory = new Map<string, unknown>();
   let loaded: { manifest: Manifest; at: number } | undefined;
   return async (env: IndexEnv, log: ReadLog) => {
-    const io = transport(env.ASSETS, `${INDEX_ROOT}${name}/`, log);
+    const io = transport(env.INDEX, `${INDEX_ROOT}${name}/`, log);
     const load = async () => {
       const manifest = await loadManifest(search.destination, io.files);
       loaded = { manifest, at: Date.now() };

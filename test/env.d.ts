@@ -4,6 +4,7 @@ declare namespace Cloudflare {
     DATA: R2Bucket;
     ELEVATION_SOURCE: string;
     ASSETS: R2Bucket;
+    INDEX: R2Bucket;
     BOUNDARY_TILES_FILE: string;
   }
   interface GlobalProps {

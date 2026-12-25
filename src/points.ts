@@ -13,6 +13,8 @@ export type PointEnv = DataEnv &
   IndexEnv & {
     /** elevation (国土地理院の標高タイル) の置き場 (「…/」) か目録 (「….json」)。src/source.ts */
     ELEVATION_SOURCE: string;
+    /** 境界タイルの置き場 (R2 の queria-assets) */
+    ASSETS: R2Bucket;
     /** ASSETS の boundaries/ に置いた境界タイルのファイル名。geocoder の逆引きと同じファイル */
     BOUNDARY_TILES_FILE: string;
   };

@@ -37,6 +37,11 @@ export default {
     liquefaction: { byMesh: exact("mesh_code") },
     coverage: { all: all({ order: ["layer", "area_code", "as_of"] }) },
   },
+  // 高潮と津波は一部の地域に偏り、自動の分け方では 1 回に読む量が上限の 64 KiB を超えるファイルが出る
+  tables: {
+    storm_surge_at: { layout: { buckets: 8_192 } },
+    tsunami_at: { layout: { buckets: 32_768 } },
+  },
   host: host("point"),
   output: output("point"),
 };

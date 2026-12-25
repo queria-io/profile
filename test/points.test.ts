@@ -62,7 +62,7 @@ describe("地点", () => {
     "未指定の層の索引を読まない ($groups)",
     async ({ groups }) => {
       const read = vi.fn<(key: string) => void>();
-      const ASSETS = new Proxy(env.ASSETS, {
+      const INDEX = new Proxy(env.INDEX, {
         get: (bucket, name) =>
           name === "get"
             ? (key: string, options?: R2GetOptions) => {
@@ -72,7 +72,7 @@ describe("地点", () => {
             : Reflect.get(bucket, name),
       });
       const log = { reads: 0, bytes: 0 };
-      const sources = pointSources({ ...env, ASSETS }, log);
+      const sources = pointSources({ ...env, INDEX }, log);
       await findPoint(sources, 139.831455, 35.679165, log, new Set(groups));
       const tables = read.mock.calls.flatMap(
         ([key]) => /\/data\/(?:parquet|sstable)\/([a-z_]+?)(?:_at)?\//.exec(key)?.[1] ?? [],

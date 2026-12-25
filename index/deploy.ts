@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
-import { INDEX_ROOT } from "../src/columns.ts";
+import { host } from "./shared.ts";
 
 const DATASETS = {
   area: "area_profile",
@@ -20,18 +20,16 @@ if (!isIndex(name))
 
 const { search } = await import(`../src/index-${name}.generated.ts`);
 
-const text = async (url: string) => {
+const mainVersion = async () => {
+  const url = `https://data.queria.io/datasets/queria/${DATASETS[name]}/refs/heads/main`;
   const response = await fetch(url);
-  if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${response.status} ${url}`);
-  return response.text();
+  return (await response.text()).trim();
 };
 
 const [latest, current] = await Promise.all([
-  text(`https://data.queria.io/datasets/queria/${DATASETS[name]}/refs/heads/main`),
-  text(
-    `https://assets.queria.io/${INDEX_ROOT}${name}/current/${search.destination.pin.current}.json`,
-  ),
+  mainVersion(),
+  host(name).storage?.().read(`current/${search.destination.pin.current}.json`),
 ]);
 
 const sdb = (...args: string[]) =>
@@ -40,7 +38,7 @@ const sdb = (...args: string[]) =>
     stdio: "inherit",
   });
 
-if (current && JSON.parse(current).versions[0].version === latest?.trim()) {
+if (current && JSON.parse(new TextDecoder().decode(current.data)).versions[0].version === latest) {
   console.log(`${name} is up to date`);
 } else {
   sdb("deploy");

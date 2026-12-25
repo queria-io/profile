@@ -17,8 +17,10 @@ const sources = {
   BOUNDARY_TILES_FILE: bindings.text("boundaries-20261027.pmtiles"),
 };
 
-// 索引 (profile-index/、src/search-index.ts) と境界タイル (boundaries/)。境界タイルは geocoder の逆引きと同じファイルを読む (src/boundary.ts)
+// 境界タイル (boundaries/)。geocoder の逆引きと同じファイルを読む (src/boundary.ts)
 const ASSETS = bindings.r2({ name: "queria-assets" });
+// 索引 (profile-index/、src/search-index.ts) を stg で確かめるバケット。.github/workflows/index.yml が置く
+const INDEX_STG = bindings.r2({ name: "profile-index-stg" });
 
 // データセットは data.queria.io を名前で、data-gateway へのサービスバインディングで読む。entrypoint の Internal は
 // Queria の API の Worker 用の入口で、トークンなしで公開データを読める。refs/heads/main が指すバージョンを読む (src/source.ts)
@@ -27,7 +29,7 @@ const GATEWAY = bindings.worker({ worker: "queria-data-gateway", exportName: "In
 export default defineConfig(({ mode }) => {
   switch (mode) {
     // キーの照合は queria-api-keys-stg。
-    // 索引とデータは本番と同じものを読む。workers.dev と preview URL は出さない (入口は stg のドメインだけ)
+    // 索引は stg のバケットから、ほかのデータは本番と同じものを読む。workers.dev と preview URL は出さない (入口は stg のドメインだけ)
     case "stg":
       return {
         accountId,
@@ -42,6 +44,7 @@ export default defineConfig(({ mode }) => {
           env: {
             ...sources,
             ASSETS,
+            INDEX: INDEX_STG,
             GATEWAY,
             KEYS: bindings.worker({ worker: "queria-api-keys-stg" }),
           },
@@ -79,6 +82,7 @@ export default defineConfig(({ mode }) => {
           env: {
             ...sources,
             ASSETS,
+            INDEX: ASSETS,
             GATEWAY,
             // API キーの照合と回数の上限 (src/api)。queria.io の queria-api-keys
             KEYS: bindings.worker({ worker: "queria-api-keys" }),
