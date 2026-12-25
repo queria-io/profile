@@ -12,11 +12,12 @@
 | `GET /v1/companies/{legal_entity_number}` | 法人番号 (13 桁) | `queria/company_profile` の `profile.companies` の 1 行 |
 | `POST /v1/companies/batch` | 法人番号を 100 件まで | 同じ形の配列 |
 | `GET /v1/companies/{id}/financials?country=&as_of=` | 会社の ID (`country` が JP なら法人番号、US なら CIK) と時点 | JP は `queria/company_profile` の `profile.financials`、US は `queria/us_filings` の `filings.company_financial_history` の、時点で公表済みだった行 |
+| `GET /v1/companies/{legal_entity_number}/relations?role=&relation=&min_ratio=` | 法人番号 (13 桁) と絞り込み | `queria/company_profile` の `profile.company_relations` の、その法人が出資する側か出資される側にある行 |
 | `GET /v1/points?latitude=&longitude=` | 緯度・経度 | `queria/point_profile` の、点を含む区域・メッシュの行 |
 | `POST /v1/points/batch` | 緯度・経度を 50 件まで、共通の `include` は任意 | 同じ形の配列 |
 
 - 返すのはデータセットの 1 行だけ。API は単位の換算だけを行う。指標を増やすときはデータセットに列を足す
-- 任意のテーブルを引く汎用の API は作らない。キーの順に並べ、行グループを小さく書いたテーブルしか Range で速く引けないため。自由な集計は MCP の query と CLI で行う
+- 任意のテーブルを引く汎用の API は作らない。索引を作った引き方でしか速く引けないため。自由な集計は MCP の query と CLI で行う
 - 住所や企業名からの引き当ては、ジオコーダーと法人名寄せの役目。プロファイル API は ID (地域コード・法人番号) と座標を受けるだけにし、名前や住所の検索は持たない
 - 座標から地域コードを出すのはジオコーダーの逆引き (`/v1/reverse`)、座標の周りの駅や施設を探すのは場所の検索 (places-search の `/v1/nearby`) の役目。`/v1/points` は点を含む区域・メッシュの行を返すだけにし、地域コード・周りの地点・半径での集計は返さない
 
@@ -127,9 +128,8 @@
 | `main.liquefaction` | 液状化の発生傾向 (250m メッシュ) | 1 次メッシュごとのファイル、250m メッシュコードの順 |
 | `main.coverage` | 区域のデータを収録している地域 | 1 ファイル (丸ごと読む) |
 
-- 土砂災害・液状化は指定したときだけ表を読む。浸水は洪水と指定した種類のファイルを読む。`hazard` で分けていないファイルは洪水のために読み、点を含むか判定する前に対象の種類に絞る。収録状況の `coverage` は用途地域にも使う
-- Worker は点の 3 次メッシュのコードを出し、そのメッシュのファイルの行グループだけを読んで、点が多角形に入るかを JS で判定する。区域をメッシュで切っておくと、1 行の多角形が小さくなり、点のメッシュの行だけを読めば済む
-- PMTiles にしないのは、tippecanoe の作成と R2 へのアップロードを Sync の外で行うことになり、FDL の `refs/heads/main` に従って読む先が切り替わらないため。Parquet なら他の表と同じく、Sync で main が進めば読む先も切り替わる
+- Worker はこの表を直接読まない。下の「データの読み方」の索引にしてから読む。索引では浸水を種類ごとの表に分け、指定されなかった種類・土砂災害・液状化は読まない。収録状況の `coverage` は用途地域にも使う
+- 多角形をメッシュで切っておくと、索引を作るときの 1 行が小さくなり、重い多角形を何度も切り直さずに済む
 - メッシュコードの式は `macros/mesh.sql` と `src/mesh.ts` で同じにする
 
 ## 法人の財務 (`/v1/companies/{id}/financials`)
@@ -153,7 +153,7 @@
 }
 ```
 
-- 元は国ごとの表。どちらも 1 書類 1 行で、`disclosed_at` (書類の公表日時) と `superseded_at` (同じ決算期の次の書類の公表日時) を持ち、ID の下 3 桁 (`shard`) ごとのファイルに分けてある
+- 元は国ごとの表。どちらも 1 書類 1 行で、`disclosed_at` (書類の公表日時) と `superseded_at` (同じ決算期の次の書類の公表日時) を持ち
   - JP: `company_profile.profile.financials` (`edinet.filings.company_financial_history` を法人番号で分けたもの)。時刻は EDINET の提出日時で、タイムゾーンの無い日本時間
   - US: `us_filings.filings.company_financial_history`。ID は CIK (表では 10 桁に 0 で埋めたもの。パスでは先頭の 0 を省ける)。時刻は SEC の受付日時で、UTC
 - 項目 (`values`) のキーは国によらず同じにし、その国の表に無い項目 (US の経常利益・BPS・従業員数など) は null。通貨は期ごとに `currency` (US は書類ごとに通貨が違う)
@@ -165,42 +165,77 @@
 - 会社名は `as_of` までに公表された最後の書類の提出者名 (後の商号の変更を見せない。最初の書類より前なら最初の書類の名前)。US の表は会社の今の名前しか持たないので、どの行も同じ
 - エラーの `message` は英語 (公開する API のコードは英語で書く)
 
+## 法人の出資の関係 (`/v1/companies/{legal_entity_number}/relations`)
+
+ある法人に出資している会社 (親会社・大株主) と、その法人が出資している会社 (子会社・関連会社・株を持つ先) を返す。取引先の背後にいる親会社を確かめる、グループ会社を一覧にする、同じ株主を持つ会社を探す、といった用途に使う。
+
+```json
+{
+  "company": { "id": "1180301018771", "name": "トヨタ自動車株式会社" },
+  "total": 103,
+  "relations": [
+    {
+      "role": "investee",
+      "company": { "id": "9180301014251", "name": "株式会社デンソー" },
+      "relation": "affiliate", "category": "その他の関係会社",
+      "ratio": 0.223, "voting_rights_ratio": 0.223, "shareholding_ratio": 0.222,
+      "is_trust_account": false, "match_method": "name",
+      "as_of": "2026-03-31",
+      "documents": { "holder": null, "investee": "S100Y9T1" }
+    }
+  ],
+  "source": { "dataset": "queria/company_profile", "version": "…", "attribution": "…" }
+}
+```
+
+- 元は `company_profile.profile.company_relations`。1 行が出資する側 (holder) と出資される側 (investee) の 1 組で、有価証券報告書の「大株主の状況」と「関係会社の状況」の最新の年度から作る。同じ 2 社の関係が複数の箇所にあるとき (大株主と「その他の関係会社」、親会社の書類と子会社の書類) は、データセットで 1 行にまとめてある。API は行を選ぶだけで、まとめ直さない
+- `role` は相手の会社の立場。`holder` は相手がこの法人に出資している、`investee` はこの法人が相手に出資している
+- `relation` は `subsidiary` (親会社と子会社)・`affiliate` (持分法適用会社と、その他の関係会社)・`shareholder` (大株主の一覧にだけ出てくる) の 3 つ。1 行にまとめるときは、この順に強いものを残す。書類に書かれた区分は `category` にそのまま入れる
+- 割合は 0〜1。`voting_rights_ratio` は「関係会社の状況」の議決権の割合、`shareholding_ratio` は「大株主の状況」の持株比率で、`ratio` はその大きいほう。2 つは分母が違う (議決権と発行済株式) ので、足したり平均したりしない
+- 絞り込みはクエリで受け、どれも省ける
+  - `role`: `holder` か `investee`。省くと両方
+  - `relation`: `subsidiary`・`affiliate`・`shareholder` をカンマで区切る。省くとすべて
+  - `min_ratio`: 0〜1。`ratio` がこの値以上の行だけ。`ratio` が null の行は、指定したときは返さない
+  - `include_trust_accounts`: `true` で信託口の行も返す。既定は返さない。信託口は信託銀行が名義人の株式で、実際の出資者ではなく、1 つの信託銀行が 2,000 社を超える会社の大株主に出てくるため
+  - `limit`: 既定 100、上限 500。絞り込んだ後の件数は `total` に入れる
+- 並びは、`relation` の強い順、`ratio` の大きい順 (null は最後)、相手の法人番号の順。ページ送りは持たない。行の多い法人 (100 行を超えるのは 42 社) は絞り込みで減らしてもらう
+- 相手に法人番号が付かない行 (外国の子会社など) は `company.id` を null にして名前で返す。法人番号は書類に書かれた名前を商号と照合して付けたもので、方法を `match_method` に入れる (`name` は同じ商号の現存法人が 1 つだけ、`name_and_city` は同じ商号の法人のうち書類の住所の市区町村に本店のある法人が 1 つだけ)
+- 返すのは 1 段だけ。2 段先 (親会社の親会社、株主の持つほかの会社) は、返ってきた法人番号で呼び直してもらう。段数を受けると、大きな会社から 2 段で数百社、3 段で数千社に広がり、応答の大きさも読み取りの回数も法人によって大きく変わるため
+- 時点は行ごとの `as_of` (書類の決算期末)。提出者ごとに最新の年度だけを持つので、過去の時点の関係は引けない。提出をやめた会社の関係は、古い `as_of` のまま残る
+- `documents` は EDINET の書類管理番号で、関係を書いた側 (`holder`・`investee`) ごとに入れる。書類の URL は返さない (元の表に URL の列が無いため)
+- 索引は `index/company` の `relations`。`company_relations` の行を、出資する側の法人番号と出資される側の法人番号の両方をキーにして並べ (1 行が 2 回入る)、キーで引く (SDB の sstable の `exact()`)。全件 (約 12 万行) の索引は 3.8 MB で、1 社を引く読み取りは 1 回 (約 21 KB。行の最も多い法人の 2,109 行で 74 KB)
+- 日本の法人だけ。米国の会社を足すときは、財務と同じく `country` で分ける
+
 ## データの読み方
 
-ジオコーダー・法人名寄せと同じく、DuckDB もカタログも使わず、Parquet を Range で読む。データセットは data.queria.io の `datasets/queria/<名前>/` を、data-gateway へのサービスバインディング (`GATEWAY`、entrypoint は `Internal`) で読む。この入口は同じ Cloudflare アカウントの Worker 用で、トークンなしで公開データを読める。R2 のバインディングでデータセットを読まない。
+データセットの表は、[SDB](https://github.com/queria-io/static-db-builder) で検索用の索引にして R2 のバケット `profile-index` に置き（本番と stg で共用）、Worker は索引だけを読む (`src/search-index.ts`)。1 つの検索は R2 の読み取り 1 回で終わる。標高 (`queria/elevation`) と境界は地図のタイルで、タイルの位置から直接読めるので索引にしない。標高は data.queria.io の `datasets/queria/elevation/` を、data-gateway へのサービスバインディング (`GATEWAY`、entrypoint は `Internal`) で読む。この入口は同じ Cloudflare アカウントの Worker 用で、トークンなしで公開データを読める。
 
 Queria のほかの API の Worker は、この API を service binding (entrypoint は `Internal`) で呼ぶ。`Internal` は API キーを照合しない。呼んだ側が自分の入口でキーを照合して回数を数えているため。service binding は同じ Cloudflare アカウントの Worker からしか呼べない。
 
-- 読むファイルは、FDL のリポジトリの `refs/heads/main` が指すバージョンの `tables.json` から引く。読み方はジオコーダー・法人名寄せと同じく `@queria-io/fdl` に任せ、FDL の形が変わっても `@queria-io/fdl` を上げれば読めるようにする。毎月の Sync で main が進めば、デプロイなしで読む先が切り替わる。問い合わせには覚えているバージョンの一覧ですぐ答え、`refs/heads/main` は応答のあとに裏で読み直す (`@queria-io/fdl` の `openRef`)。読み直しに失敗したら前の一覧を使い続ける
-- データセット側で、テーブルをキーで分けて書き、行グループを小さくする。Worker は 1 件の問い合わせで、フッター 1 回と行グループ 1 つだけを読む
+| 索引 (`index/`) | 元のデータセット | 表と引き方 |
+| --- | --- | --- |
+| `area` | `area_profile` | 市区町村を 5 桁・6 桁のコードで、小地域を 9 桁・11 桁のコードで。人口と世帯数の推移 (`population_history`) を地域コードで |
+| `company` | `company_profile` | 法人・財務・出資の関係を法人番号で |
+| `company_page` | `company_profile` | 会社のページをキー (`JP-<法人番号>`・`US-<CIK>`) で、会社の一覧を名前の一部か証券コードの先頭で、上位 100 社の順位を国・指標・業種で |
+| `us` | `us_filings` | 財務を CIK で |
+| `point` | `point_profile` | 用途地域・洪水・内水・高潮・津波・土砂災害を点で、液状化を 250m メッシュコードで。`coverage` は丸ごと |
 
-| テーブル | ファイルの分け方 | 行グループ | 1 ファイルの行数 |
-| --- | --- | --- | --- |
-| `area_profile.profile.indicators_by_small_area` | 都道府県コード (`prefecture_code=08/`) | 1,024 行 | 約 4,700 |
-| `area_profile.profile.indicators_by_city` | 分けない | 既定 | 約 1,900 (丸ごと読む) |
-| `company_profile.profile.companies` | 法人番号の下 3 桁 (`shard=123/`) | 2,048 行 | 約 5,000 |
-| `company_profile.profile.financials` | 法人番号の下 3 桁 (`shard=123/`) | 2,048 行 | 数十 (丸ごと読む) |
-
-- 表はまるごと作り直す。削除ファイルと列の改名は `@queria-io/fdl` が読むので正しい行を返すが、削除ファイルがあると読む回数が増える
-- 実測 (法人名寄せの逆引き): R2 の Parquet で中央値 約 450 ms。速さはバッチと、Cache API に覚えたフッターの使い回しで出す。キャッシュは測ってから決める
+- `population_history` と `company_page` は API の応答には使わず、公開の URL (`https://profile-index.queria.io/`) から直接読む画面のために置く
+- コードで引く表は、キーの順に並べた 1 つのファイルにする (SDB の sstable)。どの範囲に何があるかの一覧はバージョンごとに 1 回だけ読んで isolate に覚え、2 回目からは行のある所だけを読む
+- 点で引く表は、多角形を約 1km の区画に切り、区画の番号で分けたファイルにする (SDB の `covers()`)。点の入る区画のファイルを 1 つ読めば、点を含む区域がすべて分かる
+- 索引をデータセットごとに分けるのは、更新の時期が違うため。応答の `source.version` は、索引の元にしたデータセットのバージョン
+- 索引には応答に使う列だけを入れる。列は `src/indicators.ts` と `src/columns.ts` から作るので、指標を足したら索引も作り直す。索引は DECIMAL を持てないので DOUBLE にする
+- 索引の更新は `.github/workflows/index.yml` が毎日行い、データセットが新しくなった分だけ作り直して切り替える。Worker のデプロイは要らない。Worker は 1 分ごとに今のバージョンを確かめ、確かめている間は覚えているバージョンで答える
+- 列や引き方を変えると索引の形 (`src/index-*.generated.ts` の `current`) が変わり、前の形を読む Worker は前の索引を読み続ける。新しい形の索引を先に置いてから Worker をデプロイする
 
 ## Worker
 
 - Cloudflare Workers の 1 本 (queria-profile) で、profile.queria.io で受ける。DuckDB もデータベースも使わない
 - `/v1/*` は API キーを照合してから処理する (`src/api`)。キーは `Authorization: Bearer` で受け (`key` のクエリは Origin を登録したブラウザ用のキーだけ)、照合と回数の上限は queria.io の照合の Worker (`queria-api-keys`) を service binding (`KEYS`) で呼んで決める。無料のキーは 1 分 300 回・1 日 5 万回、Pro のキーは 1 分 3,000 回。キーなしと無効なキーは 401、止めたキーと登録していない Origin は 403、上限を超えると 429 で、どれもデータを読む前に返す。`KEYS` が無いとき (セルフホスト・`pnpm dev`) は照合しない
-- 地点バッチは最初の有効な地点で `point_profile` と `elevation` の索引をそれぞれ 1 回だけ取得し、全地点で共有する。処理中に `main` が進んでも、各データセットの参照バージョンは変わらない。成功した各要素の `source.version` は共通の `point_profile` のバージョンを返す
-- バッチの上限は地域・法人が 100 件、地点が一律 50 件。多角形を同時に展開する量を抑えるため、地点は 2 件ずつ処理する。テストの各地点で Worker を起動し直し、最初の `findPoint` の `ReadLog.reads`（Parquet、境界・標高タイルの読み取り。目録と認証は除く）を測った。
-
-  | 地点 | 既定 | 全指定 |
-  | --- | --- | --- |
-  | つくば | 15 | 20 |
-  | 江東 | 16 | 27 |
-  | 鎌倉 | 15 | 24 |
-  | 福生 | 15 | 27 |
-
-  各地点を初回と同じ回数で見積もると、50 地点で既定は 750〜800 回、全指定は 1,000〜1,350 回になる。実際の回数は地域とキャッシュによって変わる。[Workers Paid の制限](https://developers.cloudflare.com/workers/platform/limits/) はサブリクエストが既定で 10,000 回、そのうち Cache API は 1,000 回。全指定で用途地域・浸水 4 種・土砂災害・液状化を各 1 ファイル開き、フッターが毎回未保存なら、照合と保存で 1 地点 14 回、100 地点で 1,400 回になる。50 地点なら 700 回で、収録状況や標高の一覧、複数ファイルに分かれた地域にも余裕を残せる。
+- 地点バッチは最初の有効な地点で `point_profile` の索引と `elevation` の一覧をそれぞれ 1 回だけ開き、全地点で共有する。処理中に新しいバージョンに切り替わっても、各データセットの参照バージョンは変わらない。成功した各要素の `source.version` は共通の `point_profile` のバージョンを返す
+- バッチの上限は地域・法人が 100 件、地点が一律 50 件。標高のタイルを同時に展開する量を抑えるため、地点は 2 件ずつ処理する。1 地点の読み取りは、索引・標高・境界の一覧を覚えたあとで、既定で 4〜5 回、全指定で 9 回ほど (用途地域・浸水の種類ごと・土砂災害・液状化が各 1 回と、標高・境界のタイル)。50 地点の全指定でも 450 回ほどで、[Workers Paid の制限](https://developers.cloudflare.com/workers/platform/limits/) の 10,000 回に収まる
 - CORS は全開 (`Access-Control-Allow-Origin: *`)。cookie を読まない
-- area_profile・company_profile は別のリポジトリに置く。列・並び・ファイルの分け方はデータセットの `dbt_project.yml` が決めるので、片方を変えるときはもう片方も直す。point_profile はこの API だけが読む索引なので、このリポジトリの直下に置く
+- area_profile・company_profile は別のリポジトリに置く。列の名前と型を変えるときは、この API の索引も作り直す。point_profile はこの API だけが読むので、このリポジトリの直下に置く
 
 ## 決めたこと
 
@@ -208,6 +243,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 - 財務は国 (`country`) で ID の種類を分け、パスは増やさない (UD 12/7)
 - 地点の属性は、点を含む区域・メッシュの行を返すだけにする。最寄り駅・避難場所など周りの地点は場所の検索 (places-search) に、地域の統計は `/v1/areas` に置く
 - 値ごとに時点と出典を返す
+- 出資の関係は 1 段だけ返し、同じ 2 社の関係はデータセットで 1 行にまとめる。信託口は既定で返さない
 - データセットは分けたまま (引き当て = geocoder・company_resolver、属性 = area_profile・company_profile) にし、ID だけでつなぐ
 
 ## 未決

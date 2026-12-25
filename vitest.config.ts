@@ -5,28 +5,33 @@ import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig, type Plugin } from "vitest/config";
 
 const FIXTURE_DIR = join(import.meta.dirname, "test/fixture");
+/** index/fixture.ts が作る索引 */
+const INDEX_DIR = join(import.meta.dirname, "test/index");
 const MODULE_ID = "virtual:fixture";
 
-/** テストのデータ (test/fixture/ の Parquet と目録) を { 相対パス: ArrayBuffer } として import できるようにする */
+const bytesOf = (path: string) =>
+  `Uint8Array.from(atob("${readFileSync(path).toString("base64")}"), (c) => c.charCodeAt(0)).buffer`;
+
+const filesIn = (dir: string) =>
+  readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => relative(dir, join(f.parentPath, f.name)));
+
+/**
+ * テストのデータを { R2 のキー: ArrayBuffer } として import できるようにする。
+ * index は R2 の profile-index に、boundaries は queria-assets に、data は data.queria.io の代わりの DATA に置く
+ */
 const fixture: Plugin = {
   name: "fixture",
   resolveId: (id) => (id === MODULE_ID ? `\0${MODULE_ID}` : null),
   load(id) {
     if (id !== `\0${MODULE_ID}`) return null;
-    const entries = readdirSync(FIXTURE_DIR, { recursive: true, encoding: "utf8" })
-      .filter(
-        (f) =>
-          f.endsWith(".parquet") ||
-          f.endsWith(".json") ||
-          f.endsWith(".pmtiles") ||
-          f.startsWith("assets/"),
-      )
-      .map(
-        (f) =>
-          `${JSON.stringify(relative(FIXTURE_DIR, join(FIXTURE_DIR, f)))}: Uint8Array.from(atob("${readFileSync(join(FIXTURE_DIR, f)).toString("base64")}"), (c) => c.charCodeAt(0)).buffer`,
-      )
-      .join(",\n");
-    return `export default {${entries}};`;
+    const entries = (dir: string, files: string[], prefix: string) =>
+      `{${files.map((f) => `${JSON.stringify(prefix + f)}: ${bytesOf(join(dir, f))}`).join(",\n")}}`;
+    const elevation = filesIn(FIXTURE_DIR).filter((f) => /^(elevation|assets)[./]/.test(f));
+    return `export const data = ${entries(FIXTURE_DIR, elevation, "fixture/")};
+export const index = ${entries(INDEX_DIR, filesIn(INDEX_DIR), "")};
+export const boundaries = ${bytesOf(join(FIXTURE_DIR, "boundaries.pmtiles"))};`;
   },
 };
 
@@ -36,8 +41,7 @@ export default defineConfig({
     cloudflareTest({
       // cloudflare.config.ts を mode test で読む (本番と同じ互換日付とバインディング)
       config: true,
-      // test/fixture/ (test/make-fixture.py) を R2 の fixture/ に置いて、目録から読む
-      // 本番は data.queria.io を GATEWAY で読む。テストは DATA_URL を空にして R2 の DATA を読む
+      // 標高は、本番は data.queria.io を GATEWAY で読む。テストは DATA_URL を空にして R2 の DATA を目録から読む
       miniflare: {
         r2Buckets: ["DATA"],
         serviceBindings: { GATEWAY: () => new Response(null, { status: 404 }) },
@@ -54,15 +58,11 @@ export default class extends WorkerEntrypoint {
         ],
         bindings: {
           DATA_URL: "",
-          AREA_PROFILE_SOURCE: "fixture/area_profile.json",
-          COMPANY_PROFILE_SOURCE: "fixture/company_profile.json",
-          US_FILINGS_SOURCE: "fixture/us_filings.json",
-          POINT_PROFILE_SOURCE: "fixture/point_profile.json",
           ELEVATION_SOURCE: "fixture/elevation.json",
         },
       },
     }),
   ],
   // 初めの 1 件は Worker の読み込みを待つので、既定の 5 秒では足りないことがある
-  test: { testTimeout: 20_000 },
+  test: { testTimeout: 20_000, globalSetup: "index/fixture.ts", setupFiles: "test/setup.ts" },
 });

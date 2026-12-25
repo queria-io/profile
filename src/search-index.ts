@@ -1,0 +1,78 @@
+// 索引 (index/ の設定から sdb build で作る) を、R2 か公開の URL から読む。
+// 索引はデータセットごとに 1 つで、今使うバージョンは索引の current/ が指す。sdb deploy で切り替えると、Worker の
+// デプロイなしで読む先が替わる。検索の結果の型は、索引と一緒に作られる src/index-*.generated.ts が決める
+import {
+  createClient,
+  loadManifest,
+  type Manifest,
+  type Transport,
+} from "static-db-builder/client";
+
+import { search as area } from "./index-area.generated";
+import { search as company } from "./index-company.generated";
+import { search as point } from "./index-point.generated";
+import { search as us } from "./index-us.generated";
+import type { ReadLog } from "./parquet";
+
+export type IndexEnv = {
+  /** 索引の置き場 (R2、cloudflare.config.ts) */
+  INDEX: R2Bucket;
+  /** 応答のあとも裏の処理を続ける (ctx.waitUntil) */
+  waitUntil?: (p: Promise<unknown>) => void;
+};
+
+/** 覚えている manifest を読み直すまでの時間 */
+const REFRESH_MS = 60_000;
+
+const transport = (bucket: R2Bucket, root: string, log: ReadLog) =>
+  ({
+    files: async (path) => (await bucket.get(root + path))?.arrayBuffer() ?? null,
+    range: async (path, offset, length) => {
+      const object = await bucket.get(root + path, { range: { offset, length } });
+      if (!object) throw new Error(`not found: ${root}${path}`);
+      return object.arrayBuffer();
+    },
+    onRead: (_path, bytes) => {
+      log.reads += 1;
+      log.bytes += bytes;
+    },
+  }) satisfies Transport;
+
+/**
+ * 索引を開く関数を作る。manifest は覚えているものですぐ答え、古ければ waitUntil で裏で読み直す。
+ * 読み直しに失敗したら前のバージョンを使い続ける。ほかの要求が始めた読み取りは Workers では待てないので、
+ * 読み終えたものだけを覚える
+ */
+const opener = <const S extends typeof area | typeof company | typeof us | typeof point>(
+  name: string,
+  search: S,
+) => {
+  const memory = new Map<string, unknown>();
+  let loaded: { manifest: Manifest; at: number } | undefined;
+  return async (env: IndexEnv, log: ReadLog) => {
+    const io = transport(env.INDEX, `${name}/`, log);
+    const load = async () => {
+      const manifest = await loadManifest(search.destination, io.files);
+      loaded = { manifest, at: Date.now() };
+      return manifest;
+    };
+    const known = loaded;
+    if (known && env.waitUntil && Date.now() - known.at > REFRESH_MS) {
+      loaded = { ...known, at: Date.now() };
+      env.waitUntil(load().catch(console.error));
+    }
+    const manifest = known?.manifest ?? (await load());
+    const db = await createClient<S["indexes"]>(search, { ...io, manifest, memory });
+    return { version: manifest.sourceVersion, db };
+  };
+};
+
+export const openArea = opener("area", area);
+export const openCompany = opener("company", company);
+export const openUs = opener("us", us);
+export const openPoint = opener("point", point);
+
+export type AreaIndex = Awaited<ReturnType<typeof openArea>>;
+export type CompanyIndex = Awaited<ReturnType<typeof openCompany>>;
+export type UsIndex = Awaited<ReturnType<typeof openUs>>;
+export type PointIndex = Awaited<ReturnType<typeof openPoint>>;

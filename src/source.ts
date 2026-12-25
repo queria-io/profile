@@ -119,11 +119,3 @@ export const loadIndex = async (
 
 /** テーブルのファイル。無いテーブルは空 */
 export const filesOf = (index: Index, table: string): FileRef[] => index.tables[table] ?? [];
-
-/** テーブルのファイルのうち、パスの「column=value/」が value のもの */
-export const partitionFiles = (
-  index: Index,
-  table: string,
-  column: string,
-  value: string,
-): FileRef[] => filesOf(index, table).filter((f) => f.key.includes(`/${column}=${value}/`));
