@@ -9,6 +9,7 @@
 | --- | --- | --- |
 | `GET /v1/areas/{code}` | 市区町村コード (5 桁)・全国地方公共団体コード (6 桁)・小地域コード (9 桁・11 桁) | `queria/area_profile` の `profile.indicators_by_city` か `profile.indicators_by_small_area` の 1 行 |
 | `POST /v1/areas/batch` | 上と同じコードを 100 件まで | 同じ形の配列 |
+| `GET /v1/areas/{code}/similar` (案) | 小地域コード (11 桁) | 指標の組が近い町丁目を、近い順に。下の「似た町丁目」を参照 |
 | `GET /v1/companies/{legal_entity_number}` | 法人番号 (13 桁) | `queria/company_profile` の `profile.companies` の 1 行 |
 | `POST /v1/companies/batch` | 法人番号を 100 件まで | 同じ形の配列 |
 | `GET /v1/companies/{id}/financials?country=&as_of=` | 会社の ID (`country` が JP なら法人番号、US なら CIK) と時点 | JP は `queria/company_profile` の `profile.financials`、US は `queria/us_filings` の `filings.company_financial_history` の、時点で公表済みだった行 |
@@ -131,6 +132,54 @@
 - 多角形をメッシュで切っておくと、索引を作るときの 1 行が小さくなり、重い多角形を何度も切り直さずに済む
 - メッシュコードの式は `macros/mesh.sql` と `src/mesh.ts` で同じにする
 
+## 似た町丁目 (`/v1/areas/{code}/similar`) (案)
+
+町丁目を 1 つ渡すと、指標の組が近い町丁目を全国から近い順に返す。出店先や移住先の候補を「この町に似た町」から探す用途を想定する。実装はまだ無く、パスと応答の形を先に決めるための案。
+
+```
+GET /v1/areas/13212001001/similar?limit=5
+```
+
+```json
+{
+  "area": { "code": "13212001001", "level": "small_area", "name": "多摩平一丁目", "local_government_code": null, "prefecture_code": "13", "parent_code": "13212" },
+  "results": [
+    {
+      "area": { "code": "14109029103", "level": "small_area", "name": "大倉山三丁目", "local_government_code": null, "prefecture_code": "14", "parent_code": "14109" },
+      "distance": 0.41
+    }
+  ],
+  "source": { "dataset": "queria/area_profile", "version": "01a1c830-…", "attribution": "…" }
+}
+```
+
+- `code` は小地域コード (11 桁) だけを受ける。市区町村どうしの比較は、指標の組を別に決めてから足す
+- `limit` は返す件数。既定 10、上限 20。ほかの引数は置かない
+- `results` は近い順。渡した町丁目そのものは含めない。`area` は `/v1/areas/{code}` の `area` と同じ形で、指標が要るときは `/v1/areas/batch` に `code` を渡して取る
+- `distance` は 0 以上で、小さいほど近い。下の指標を並べたベクトルどうしの直線距離。同じバージョンの中で大小を比べるための値で、バージョンをまたいで比べない
+- 対象の町丁目は、国勢調査の人口が 50 人以上で、年齢別の人口が秘匿されておらず、10 km 以内に駅がある町丁目 (約 17 万件)。対象外の町丁目を渡したときは `results` を空の配列で返す。存在しないコードは `not_found`
+
+### 指標の組
+
+12 個の指標を同じ重みで使う。値が数桁にわたる指標が多いので、どれも `ln(1 + x)` にしてから、全国の対象の町丁目の平均を 0、標準偏差を 1 にそろえる。
+
+| 観点 | 指標 |
+| --- | --- |
+| 人の多さ | 人口密度 |
+| 年齢 | 15 歳未満の割合、65 歳以上の割合、75 歳以上の割合 |
+| 世帯 | 1 世帯あたりの人数 |
+| 店舗・施設 | 人口あたりの飲食店、食料品店、そのほかの小売店、医療・福祉、教育の施設の数 |
+| 駅 | 最寄り駅までの距離、最寄り駅の乗降客数 |
+
+- 地価・災害・都市計画の指標は入れない。値の無い町丁目が多く、入れると対象が大きく減るため
+- 重みを利用者が変える引数は置かない。答えを作り置きのベクトルだけで決めるため。観点ごとに探したい場合は、指標の組を分けたパスか引数を後から足す
+
+### データと読み方
+
+- ベクトルは API で計算しない。`queria/area_profile` の `profile.indicators_by_small_area` に実数のリストの列として足し、索引 (`index/area`) に入れる
+- 索引は SDB のベクトルのエンジン (`static-db-builder/engine/vector` の `nearest()`、距離は `euclidean`) で作る。Worker は全件のベクトル (約 8 MB) をバージョンごとに 1 回読み、渡された町丁目のベクトルと全件を比べる。近似はしない
+- 試作での実測 (Node.js、手元のファイル): 169,485 件・12 個の指標で、1 回の検索は 19〜45 ミリ秒、そのあとに読むのは返す町丁目の行だけ (1 件あたり約 3 KB)。Workers と R2 では未計測
+
 ## 法人の財務 (`/v1/companies/{id}/financials`)
 
 年次の開示書類 (日本は有価証券報告書と訂正有価証券報告書、米国は 10-K・20-F・40-F とその訂正) の財務の値を、決算期ごとに返す。`as_of` を渡すと、その時点で公表済みだった書類の値を返し、後の訂正を混ぜない。手元の時系列 (株価など) と組み合わせて検証するときに、その時点では知り得なかった値を使わずに済む。
@@ -204,3 +253,4 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 ## 未決
 
 1. **公的なお金の明細** (`/v1/companies/{legal_entity_number}/public-funds`)。件数の多い法人があるので、ページ送りの形を決めてから足す
+2. **似た町丁目** (`/v1/areas/{code}/similar`)。上の案のうち、指標の組と重み、対象外の町丁目を渡したときの返し方 (空の配列か、エラーか)、Workers での応答時間を確かめてから実装する
