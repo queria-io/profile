@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [area, similar, company, company_page, us, point]
+        name: [area, similar, company, company_page, company_data, us, point]
     steps:
       # 地点の索引は一時ファイルに 55GB ほど使う
       - if: matrix.name == 'point'
@@ -41,8 +41,16 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # 会社が出てくるデータは、元の表をいくつものデータセットから作る
+      - if: matrix.name == 'company_data'
+        uses: astral-sh/setup-uv@v7
+      - if: matrix.name == 'company_data'
+        run: uv run index/company_data/tables.py "$COMPANY_DATA_DIR"
+        env:
+          COMPANY_DATA_DIR: ${{ runner.temp }}/company-data
       - run: node index/deploy.ts ${{ matrix.name }}
         env:
+          COMPANY_DATA_DIR: ${{ runner.temp }}/company-data
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
