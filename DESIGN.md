@@ -325,10 +325,11 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 | `company_data` | `edinet`・`gbizinfo`・`env`・`mhlw` など | 会社の公式サイトと有価証券報告書へのリンク、会社が出てくる表ごとの件数・時点・上位 5 行を法人番号で。元の表は `index/company_data/tables.py` が作る |
 | `crop` | `e_stat` | 野菜の収穫量の推移・都道府県ごとの収穫量・出回る季節・物価・家計の購入量・輸入を、野菜の ID と国の組 (`cabbages/JP`) で。国 (`JP`) か都道府県 (`JP/10`) で、その地域の野菜の一覧。元の表は `index/crop/tables.py` が作る |
 | `policy` | `e_gov`・`kokkai`・`rssystem` | 法令の改正・根拠にする国の事業・国会の発言を法令 ID で、国の事業の予算・支出先・根拠法令・国会の発言を予算事業 ID で。法令と事業の候補を名前の一部で、上位 50 件を順位の種類 (`laws/speeches` など) で。元の表は `index/policy/tables.py` が作る |
+| `facility_page` | `mext`・`nlftp`・`mhlw`・`area_profile`・`reinfolib` など | 学校を学校コードで、駅を駅グループコードで、病院を医療機関コードで。1 件に周辺の人口・地価・災害の想定と近くの施設をまとめる。`lists` は種類と地域ごとの一覧。元の表は `index/facility_page/tables.py` が作る |
 | `us` | `us_filings` | 財務を CIK で |
 | `point` | `point_profile` | 用途地域・洪水・内水・高潮・津波・土砂災害を点で、液状化を 250m メッシュコードで。`coverage` は丸ごと |
 
-- `population_history`・`company_page`・`company_data`・`crop`・`policy` は API の応答には使わず、公開の URL (`https://profile-index.queria.io/`) から直接読む画面のために置く
+- `population_history`・`company_page`・`company_data`・`crop`・`policy`・`facility_page` は API の応答には使わず、公開の URL (`https://profile-index.queria.io/`) から直接読む画面のために置く
 - コードで引く表は、キーの順に並べた 1 つのファイルにする (SDB の sstable)。どの範囲に何があるかの一覧はバージョンごとに 1 回だけ読んで isolate に覚え、2 回目からは行のある所だけを読む
 - 点で引く表は、多角形を約 1km の区画に切り、区画の番号で分けたファイルにする (SDB の `covers()`)。点の入る区画のファイルを 1 つ読めば、点を含む区域がすべて分かる
 - 索引をデータセットごとに分けるのは、更新の時期が違うため。応答の `source.version` は、索引の元にしたデータセットのバージョン
