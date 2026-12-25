@@ -66,6 +66,42 @@ CROPS = [
     ("melons", "c_12487", "メロン", "Melons", "メロン", None, [], None),
     ("lettuces", "c_12151", "レタス", "Lettuces", "レタス", "レタス", ["070511000"], "結球レタス"),
 ]
+# ほかの呼び名。検索の語をこの名前でも引く
+OTHER_NAMES = {
+    "strawberries": ["苺", "イチゴ"],
+    "edamame": ["枝豆"],
+    "turnips": ["蕪", "カブ"],
+    "pumpkins": ["南瓜", "カボチャ"],
+    "cucumbers": ["胡瓜", "キュウリ"],
+    "komatsuna": ["小松菜"],
+    "burdock": ["牛蒡", "ゴボウ"],
+    "taro": ["里芋", "サトイモ"],
+    "green-beans": ["いんげん", "インゲン"],
+    "snow-peas": ["きぬさや", "絹さや"],
+    "garland-chrysanthemum": ["春菊"],
+    "ginger": ["生姜", "ショウガ"],
+    "watermelons": ["西瓜", "スイカ"],
+    "broad-beans": ["空豆", "そら豆"],
+    "onions": ["玉ねぎ", "玉葱", "タマネギ"],
+    "radishes": ["大根", "ダイコン"],
+    "bok-choy": ["青梗菜", "チンゲンサイ"],
+    "eggplants": ["茄子", "ナス"],
+    "chinese-chives": ["韮", "ニラ"],
+    "carrots": ["人参", "ニンジン"],
+    "garlic": ["大蒜", "ニンニク"],
+    "japanese-bunching-onions": ["葱", "ネギ", "長ねぎ"],
+    "chinese-cabbages": ["白菜", "ハクサイ"],
+    "potatoes": ["じゃがいも", "馬鈴薯", "ジャガイモ"],
+    "butterbur": ["蕗", "フキ"],
+    "spinach": ["ほうれん草", "ホウレンソウ"],
+    "mizuna": ["水菜", "ミズナ"],
+    "mitsuba": ["三つ葉", "ミツバ"],
+    "yams": ["山芋", "長芋", "ながいも"],
+    "lotus-roots": ["蓮根", "レンコン"],
+    "green-peas": ["えんどう豆"],
+    "sweet-corn": ["とうもろこし", "トウモロコシ"],
+    "celery": ["セロリ"],
+}
 PRODUCTION = "e_stat.crop.vegetable_production_by_prefecture_annual"
 CPI = "e_stat.cpi.price_indexes_by_item"
 RETAIL = "e_stat.retail_price.average_prices_by_item_and_city_annual"
@@ -131,9 +167,10 @@ def read(name, folder):
 
 def load_crops(db):
     db.execute("create table crops (crop_id text, agrovoc_id text, name_ja text, name_en text, price_item text, "
-               "household_item text, hs_codes text[], trade_name text)")
+               "household_item text, hs_codes text[], trade_name text, other_names text[])")
     for crop in CROPS:
-        db.execute("insert into crops values (?, ?, ?, ?, ?, ?, ?, ?)", list(crop))
+        db.execute("insert into crops values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                   [*crop, OTHER_NAMES.get(crop[0], [])])
     unknown = db.sql("select crop from production except select name_ja from crops").fetchall()
     if unknown:
         raise SystemExit(f"CROPS に無い野菜があります: {unknown}")
@@ -191,7 +228,7 @@ CROP_ROWS = """
             where year = (select max(year) from import_years where last_month = 12) and quantity_t > 0
         ) where position <= {top} group by crop_id
     )
-    select c.crop_id || '/JP' as page_key, c.crop_id, 'JP' as country, c.agrovoc_id, c.name_ja, c.name_en, c.trade_name,
+    select c.crop_id || '/JP' as page_key, c.crop_id, 'JP' as country, c.agrovoc_id, c.name_ja, c.name_en, c.other_names, c.trade_name,
         l.year, n.harvests, p.prefectures, s.seasons, i.prices,
         (select list({measure: measure, area_code: area_code, area_name: area_name, year: year, value: value}
             order by measure, value desc, area_code) from city_values v
@@ -219,7 +256,7 @@ AREA_ROWS = """
         from totals t join totals n using (crop) where n.prefecture_code is null
     )
     select 'JP' || coalesce('/' || prefecture_code, '') as area_key,
-        list({crop_id: crop_id, name_ja: name_ja, name_en: name_en, year: year, harvest_t: harvest_t,
+        list({crop_id: crop_id, name_ja: name_ja, name_en: name_en, other_names: other_names, year: year, harvest_t: harvest_t,
             national_t: national_t, rank: case when prefecture_code is not null then rank end}
             order by harvest_t desc, crop_id) as crops
     from ranked join crops on name_ja = crop
