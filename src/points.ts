@@ -33,6 +33,8 @@ const SOURCES = {
   pluvial_flood: "nlftp.hazard.pluvial_flood_inundation_areas",
   storm_surge: "nlftp.hazard.storm_surge_inundation_areas",
   tsunami: "nlftp.hazard.tsunami_inundation_areas",
+  flood_duration: "nlftp.hazard.flood_duration_areas",
+  flood_collapse: "nlftp.hazard.flood_collapse_areas",
   landslide: "nlftp.hazard.landslide_hazard_areas",
   liquefaction: "reinfolib.disaster.liquefaction_tendency_by_mesh_250m",
   elevation: "elevation.main.tiles",
@@ -73,6 +75,8 @@ const COVERAGE_BY: Record<string, "city_code" | "prefecture_code" | null> = {
   landslide: "prefecture_code",
   // 洪水は河川ごとに作られていて、地域で収録を数えられない
   flood: null,
+  flood_duration: null,
+  flood_collapse: null,
 };
 
 /**
@@ -125,6 +129,50 @@ const inundationOf = (hazard: Hazard, sorted: Row[]): Inundation | null => {
   };
 };
 
+const durationOf = (r: Row) => ({
+  duration_label: text(r.duration_label),
+  duration_rank: num(r.duration_rank),
+});
+
+/** 浸水継続時間の長い順 (同じなら河川の名前の順) に並べ、最も長いものと河川ごとの最も長い 1 つを返す */
+const durationsOf = (rows: Row[]) => {
+  const sorted = [...rows].sort(
+    (a, b) =>
+      (num(b.duration_rank) ?? 0) - (num(a.duration_rank) ?? 0) ||
+      (text(a.river_name) ?? "").localeCompare(text(b.river_name) ?? ""),
+  );
+  const rivers = sorted.filter(
+    (r, i) => sorted.findIndex((s) => s.river_name === r.river_name) === i,
+  );
+  return sorted.length === 0
+    ? null
+    : {
+        ...durationOf(sorted[0]),
+        rivers: rivers.map((r) => ({ river_name: text(r.river_name), ...durationOf(r) })),
+      };
+};
+
+/** 家屋倒壊等氾濫想定区域の、点を含む区域。区分・河川の名前の順で、同じ組は 1 つにする */
+const collapseOf = (rows: Row[]) => {
+  const zones = rows
+    .map((r) => ({
+      river_name: text(r.river_name),
+      hazard_class: num(r.hazard_class),
+      hazard_label: text(r.hazard_label),
+    }))
+    .sort(
+      (a, b) =>
+        (a.hazard_class ?? 0) - (b.hazard_class ?? 0) ||
+        (a.river_name ?? "").localeCompare(b.river_name ?? ""),
+    );
+  const unique = zones.filter(
+    (z, i) =>
+      zones.findIndex((o) => o.river_name === z.river_name && o.hazard_class === z.hazard_class) ===
+      i,
+  );
+  return unique.length === 0 ? null : { zones: unique };
+};
+
 export type PointProfile = Awaited<ReturnType<typeof findPoint>>;
 
 /** 最初の有効な地点で両方の索引の取得を開始し、同じリクエストの全地点で共有する。 */
@@ -148,15 +196,17 @@ const lookup = async (
   latitude: number,
 ) => {
   const at = { longitude, latitude };
-  const [districts, zones, landslides, liquefaction] = await Promise.all([
+  const [districts, zones, durations, collapses, landslides, liquefaction] = await Promise.all([
     db.use_district.at(at),
     Promise.all(hazards.map(async (h) => [h, byDepth(await db[h].at(at))] as const)),
+    include.has("flood_duration") ? db.flood_duration.at(at) : undefined,
+    include.has("flood_collapse") ? db.flood_collapse.at(at) : undefined,
     include.has("landslide") ? db.landslide.at(at) : undefined,
     include.has("liquefaction")
       ? db.liquefaction.byMesh(mesh4Code(longitude, latitude))
       : undefined,
   ]);
-  return { districts, zones: new Map(zones), landslides, liquefaction };
+  return { districts, zones: new Map(zones), durations, collapses, landslides, liquefaction };
 };
 
 /** 1 地点の属性 */
@@ -175,7 +225,7 @@ export const findPoint = async (
     sources.elevation.then((i) => elevationAt(i, lng, lat, log)),
     sources.index.then((index) => lookup(index, hazards, include, lng, lat)),
   ]);
-  const { zones, liquefaction } = found;
+  const { zones, durations, collapses, liquefaction } = found;
   const districts = [...found.districts].sort(
     (a, b) => (a.use_district_code ?? 0) - (b.use_district_code ?? 0),
   );
@@ -214,12 +264,20 @@ export const findPoint = async (
         : null,
       district?.as_of,
     ),
-    inundation: Object.fromEntries(
-      hazards.map((h) => {
-        const sorted = zones.get(h) ?? [];
-        return [h, item(h, inundationOf(h, sorted), sorted[0]?.as_of)];
+    inundation: {
+      ...Object.fromEntries(
+        hazards.map((h) => {
+          const sorted = zones.get(h) ?? [];
+          return [h, item(h, inundationOf(h, sorted), sorted[0]?.as_of)];
+        }),
+      ),
+      ...(durations && {
+        flood_duration: item("flood_duration", durationsOf(durations), durations[0]?.as_of),
       }),
-    ),
+    },
+    ...(collapses && {
+      flood_collapse: item("flood_collapse", collapseOf(collapses), collapses[0]?.as_of),
+    }),
     ...(landslides && {
       landslide: item(
         "landslide",
