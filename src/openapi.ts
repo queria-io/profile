@@ -1,6 +1,7 @@
 // 仕様書 (/openapi.json) と、それを人が読める形で出すページ (/docs)。応答の形を変えたら、ここも同じ PR で直す
 // (test/openapi.test.ts が、経路と仕様書のパスがそろっていることを確かめる)。指標の名前は src/indicators.ts から作る
 import { ITEMS } from "./columns";
+import { CROP_COUNTRIES, CROP_IDS, CROP_INCLUDE } from "./crops";
 import { COUNTRIES } from "./financials";
 import { DEFAULT_LIMIT, MAX_LIMIT, RELATIONS, ROLES } from "./relations";
 import * as similar from "./similar";
@@ -245,13 +246,13 @@ const areaRef = object({
   parent_code: nullable("string"),
 });
 
-export const openapi = {
+const spec = {
   openapi: "3.1.0",
   info: {
     title: "Queria Profile API",
     version: API_VERSION,
     description:
-      "地域コードか法人番号を渡すと、その地域・法人のよく使う指標を返します。座標を渡すと、既定で用途地域・洪水・標高を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。API キーを Authorization: Bearer で渡してください (key のクエリは Origin を登録したブラウザ用のキーだけ)。キーは queria.io の設定 (https://queria.io/settings/developer-keys) でログインして発行します。無料のキーで結果を公開するときは source.attribution を一緒に表示してください。地点の属性の区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。",
+      "ID を渡すと、そのエンティティ (地域・会社・野菜) の数字とつながりを返す API です。地域コードなら人口や事業所などの指標と似た町丁目、法人番号なら指標・財務・出資の関係、野菜の ID なら収穫量・物価・輸入量と産地を返します。座標を渡すと、既定で用途地域・洪水・標高を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。API キーを Authorization: Bearer で渡してください (key のクエリは Origin を登録したブラウザ用のキーだけ)。キーは queria.io の設定 (https://queria.io/settings/developer-keys) でログインして発行します。無料のキーで結果を公開するときは source.attribution を一緒に表示してください。地点の属性の区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。",
   },
   servers: [{ url: "https://profile.queria.io" }],
   paths: {
@@ -371,6 +372,35 @@ export const openapi = {
         responses: {
           200: json(ref("Relations"), "関係の強い順、割合の大きい順の関係"),
           404: error("その法人の関係が無い (code: not_found)"),
+          ...ERRORS,
+        },
+      },
+    },
+    "/v1/crops/{id}/{country}": {
+      get: {
+        summary: "野菜の収穫量・物価・輸入量と産地",
+        description:
+          "野菜 1 つの、国 1 つでの数字を返します。indicators は全国の収穫量・消費者物価指数・輸入量の最新の値、prefectures は収穫量が公表された都道府県を多い順に並べたものです。推移や内訳は include で指定します。統計ごとに品目の範囲が少し違います。値は e_stat の表のままで、順位と割合は計算しません。今ある国は日本 (jp) だけです",
+        parameters: [
+          {
+            ...pathParam("id", `野菜の ID。${CROP_IDS.join("・")}`),
+            schema: { type: "string", enum: CROP_IDS, example: "cabbages" },
+          },
+          {
+            ...pathParam("country", "国 (ISO 3166-1 の 2 文字の小文字)"),
+            schema: { type: "string", enum: CROP_COUNTRIES },
+          },
+          {
+            name: "include",
+            in: "query",
+            required: false,
+            description: `追加する項目をカンマで区切る (${CROP_INCLUDE.join("、")})。harvest_history は全国の収穫量の推移、seasons は出回る季節ごとの収穫量、consumer_prices は消費者物価指数の月ごとの推移、cities は都市ごとの小売価格・購入量・支出、imports は輸入量の推移と輸入元。未定義の名前は 400 invalid_request`,
+            schema: { type: "string", example: "harvest_history,imports" },
+          },
+        ],
+        responses: {
+          200: json(ref("Crop"), "野菜の数字と産地"),
+          404: error("野菜が無い (code: not_found)"),
           ...ERRORS,
         },
       },
@@ -556,6 +586,101 @@ export const openapi = {
         },
         source: ref("Source"),
       }),
+      Crop: object(
+        {
+          crop: object({
+            id: { type: "string" },
+            country: { type: "string", description: "ISO 3166-1 の 2 文字" },
+            name: { type: "string", description: "作物統計の品目の名前" },
+            name_en: { type: "string" },
+            other_names: { type: "array", items: { type: "string" } },
+            agrovoc_id: nullable("string", "FAO の農業の用語集 AGROVOC の ID"),
+          }),
+          indicators: object({
+            harvest: { ...ref("Value"), description: "全国の収穫量（t）" },
+            consumer_price_index: {
+              ...ref("Value"),
+              description: "全国の消費者物価指数（基準の年の平均が 100）。as_of は年月",
+            },
+            import_quantity: {
+              ...ref("Value"),
+              description: "12 か月そろった最新の年の輸入量（t）。生鮮と冷蔵だけ",
+            },
+          }),
+          prefectures: {
+            type: "array",
+            description: "indicators.harvest と同じ年の収穫量が公表された都道府県。多い順",
+            items: object({
+              prefecture_code: { type: "string" },
+              harvest: { type: "number", description: "収穫量（t）" },
+            }),
+          },
+          harvest_history: {
+            type: "array",
+            items: object({
+              year: { type: "integer" },
+              harvest: nullable("number", "全国の収穫量（t）"),
+            }),
+          },
+          seasons: {
+            type: ["array", "null"],
+            description: "indicators.harvest と同じ年の、統計の季節の区分ごとの収穫量",
+            items: object({
+              season: { type: "string" },
+              prefecture_code: nullable("string", "null は全国"),
+              harvest: { type: "number", description: "収穫量（t）" },
+            }),
+          },
+          consumer_prices: {
+            type: ["array", "null"],
+            items: object({
+              month: { type: "string", description: "年月 (2026-10)" },
+              index: { type: "number", description: "全国の消費者物価指数" },
+            }),
+          },
+          cities: {
+            type: ["array", "null"],
+            items: object({
+              measure: {
+                type: "string",
+                enum: ["price", "quantity", "expenditure"],
+                description:
+                  "price は小売物価統計の 1 年の平均価格（円）、quantity と expenditure は家計調査の 2 人以上の 1 世帯あたり 1 年の購入量（g）と支出（円）",
+              },
+              area_code: { type: "string", description: "市区町村コード (5 桁)。00000 は全国" },
+              area_name: { type: "string" },
+              year: { type: "integer" },
+              value: { type: "number" },
+            }),
+          },
+          imports: {
+            ...object({
+              item_name: nullable("string", "貿易統計での品目の呼び名"),
+              history: {
+                type: "array",
+                items: object({
+                  year: { type: "integer" },
+                  last_month: { type: "integer", description: "値に入っている最後の月" },
+                  quantity: { type: "number", description: "輸入量（t）" },
+                }),
+              },
+              countries_year: nullable("integer", "countries の年"),
+              countries: {
+                type: "array",
+                description: "輸入量の多い 5 つまでの国と地域",
+                items: object({
+                  trade_country_code: { type: "string", description: "貿易統計の国の番号" },
+                  name: { type: "string" },
+                  quantity: { type: "number", description: "輸入量（t）" },
+                }),
+              },
+            }),
+            type: ["object", "null"],
+          },
+          source: ref("Source"),
+        },
+        ["crop", "indicators", "prefectures", "source"],
+      ),
       Relations: object({
         company: object({ id: { type: "string" }, name: { type: "string" } }),
         total: { type: "integer", description: "絞り込んだ後の行数 (limit で切る前)" },
@@ -659,6 +784,32 @@ export const openapi = {
       ),
     },
   },
+};
+
+/** エンティティの種類。パスの資源の名前で決まり、仕様書を読む画面が見出しに使う */
+const TAGS = { areas: "地域", points: "地点", companies: "会社", crops: "野菜" };
+const isResource = (name: string): name is keyof typeof TAGS => Object.hasOwn(TAGS, name);
+
+const tagOf = (path: string) => {
+  const name = path.split("/")[2] ?? "";
+  if (!isResource(name)) throw new Error(`No tag for ${path}`);
+  return TAGS[name];
+};
+
+export const openapi = {
+  ...spec,
+  tags: Object.values(TAGS).map((name) => ({ name })),
+  paths: Object.fromEntries(
+    Object.entries(spec.paths).map(([path, methods]) => [
+      path,
+      Object.fromEntries(
+        Object.entries(methods).map(([method, operation]) => [
+          method,
+          { tags: [tagOf(path)], ...operation },
+        ]),
+      ),
+    ]),
+  ),
 };
 
 export const DOCS_HTML = `<!doctype html>

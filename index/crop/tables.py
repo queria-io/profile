@@ -7,7 +7,8 @@
     uv run index/crop/tables.py <フォルダー>
 
 crops.parquet は野菜 1 つ・国 1 つごとに 1 行、areas.parquet は国と都道府県ごとに 1 行。今ある国は日本だけ。統計ごとに品目の名前と番号が違うので、
-CROPS で 1 つの野菜に結び付ける。野菜を足すときは CROPS に 1 行足す。
+CROPS で 1 つの野菜に結び付ける。野菜を足すときは CROPS に 1 行、src/crops.ts の CROP_IDS に ID を足す。
+VERSION には、読んだ e_stat のバージョンを書く (索引の sourceVersion になる)。
 """
 
 import sys
@@ -15,6 +16,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
+from urllib.request import urlopen
 
 import duckdb
 import queria
@@ -102,6 +104,7 @@ OTHER_NAMES = {
     "sweet-corn": ["とうもろこし", "トウモロコシ"],
     "celery": ["セロリ"],
 }
+VERSION_URL = "https://data.queria.io/datasets/queria/e_stat/refs/heads/main"
 PRODUCTION = "e_stat.crop.vegetable_production_by_prefecture_annual"
 CPI = "e_stat.cpi.price_indexes_by_item"
 RETAIL = "e_stat.retail_price.average_prices_by_item_and_city_annual"
@@ -163,6 +166,10 @@ def read(name, folder):
     path = Path(folder) / f"{name}.parquet"
     queria.connect().sql(QUERIES[name]).write_parquet(str(path))
     return name, path
+
+
+def source_version():
+    return urlopen(VERSION_URL).read().decode().strip()
 
 
 def load_crops(db):
@@ -268,9 +275,13 @@ def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     db = duckdb.connect()
+    version = source_version()
     with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(3) as pool:
         for name, path in pool.map(partial(read, folder=folder), QUERIES):
             db.execute(f"create table {name} as select * from '{path}'")
+    if source_version() != version:
+        raise SystemExit("読んでいる間に e_stat が更新されました。もう一度実行してください")
+    (out / "VERSION").write_text(version)
     load_crops(db)
     for name, sql in {"crops": CROP_ROWS, "areas": AREA_ROWS}.items():
         path = out / f"{name}.parquet"
