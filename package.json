@@ -21,7 +21,7 @@
     "hyparquet": "^1.33.0",
     "pbf": "^5.2.1",
     "pmtiles": "^4.5.0",
-    "static-db-builder": "github:queria-io/static-db-builder#b23280c763b17cbad563139d393ecfb1c76164cf",
+    "static-db-builder": "^0.15.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
