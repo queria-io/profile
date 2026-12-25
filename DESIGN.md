@@ -208,17 +208,19 @@
 
 ## データの読み方
 
-データセットの表は、[SDB](https://github.com/queria-io/static-db-builder) で検索用の索引にして R2 の `profile-index/` に置き（バケットは本番が `queria-assets`、stg が `profile-index-stg`）、Worker は索引だけを読む (`src/search-index.ts`)。1 つの検索は R2 の読み取り 1 回で終わる。標高 (`queria/elevation`) と境界は地図のタイルで、タイルの位置から直接読めるので索引にしない。標高は data.queria.io の `datasets/queria/elevation/` を、data-gateway へのサービスバインディング (`GATEWAY`、entrypoint は `Internal`) で読む。この入口は同じ Cloudflare アカウントの Worker 用で、トークンなしで公開データを読める。
+データセットの表は、[SDB](https://github.com/queria-io/static-db-builder) で検索用の索引にして R2 のバケット `profile-index` に置き（本番と stg で共用）、Worker は索引だけを読む (`src/search-index.ts`)。1 つの検索は R2 の読み取り 1 回で終わる。標高 (`queria/elevation`) と境界は地図のタイルで、タイルの位置から直接読めるので索引にしない。標高は data.queria.io の `datasets/queria/elevation/` を、data-gateway へのサービスバインディング (`GATEWAY`、entrypoint は `Internal`) で読む。この入口は同じ Cloudflare アカウントの Worker 用で、トークンなしで公開データを読める。
 
 Queria のほかの API の Worker は、この API を service binding (entrypoint は `Internal`) で呼ぶ。`Internal` は API キーを照合しない。呼んだ側が自分の入口でキーを照合して回数を数えているため。service binding は同じ Cloudflare アカウントの Worker からしか呼べない。
 
 | 索引 (`index/`) | 元のデータセット | 表と引き方 |
 | --- | --- | --- |
-| `area` | `area_profile` | 市区町村を 5 桁・6 桁のコードで、小地域を 9 桁・11 桁のコードで |
+| `area` | `area_profile` | 市区町村を 5 桁・6 桁のコードで、小地域を 9 桁・11 桁のコードで。人口と世帯数の推移 (`population_history`) を地域コードで |
 | `company` | `company_profile` | 法人・財務・出資の関係を法人番号で |
+| `company_page` | `company_profile` | 会社のページをキー (`JP-<法人番号>`・`US-<CIK>`) で、会社の一覧を名前の一部か証券コードの先頭で、上位 100 社の順位を国・指標・業種で |
 | `us` | `us_filings` | 財務を CIK で |
 | `point` | `point_profile` | 用途地域・洪水・内水・高潮・津波・土砂災害を点で、液状化を 250m メッシュコードで。`coverage` は丸ごと |
 
+- `population_history` と `company_page` は API の応答には使わず、公開の URL (`https://profile-index.queria.io/`) から直接読む画面のために置く
 - コードで引く表は、キーの順に並べた 1 つのファイルにする (SDB の sstable)。どの範囲に何があるかの一覧はバージョンごとに 1 回だけ読んで isolate に覚え、2 回目からは行のある所だけを読む
 - 点で引く表は、多角形を約 1km の区画に切り、区画の番号で分けたファイルにする (SDB の `covers()`)。点の入る区画のファイルを 1 つ読めば、点を含む区域がすべて分かる
 - 索引をデータセットごとに分けるのは、更新の時期が違うため。応答の `source.version` は、索引の元にしたデータセットのバージョン

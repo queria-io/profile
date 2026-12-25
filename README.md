@@ -79,7 +79,7 @@ pnpm self-host
 
 `https://profile.<アカウントのサブドメイン>.workers.dev` で API が動きます。設定は [`cloudflare.config.ts`](cloudflare.config.ts) の `self-host` にあります。
 
-- データセットの索引は `https://assets.queria.io/profile-index/`、境界タイルは `https://assets.queria.io/boundaries/`、標高のデータセットは `https://data.queria.io/datasets/queria/elevation/` から HTTP の Range で読みます。データのコピーもバケットも要りません。索引は Queria の更新にそのまま追従します
+- データセットの索引は `https://profile-index.queria.io/`、境界タイルは `https://assets.queria.io/boundaries/`、標高のデータセットは `https://data.queria.io/datasets/queria/elevation/` から HTTP の Range で読みます。データのコピーもバケットも要りません。索引は Queria の更新にそのまま追従します
 - 境界タイルは設定の `BOUNDARY_TILES_FILE` が指すファイルに固定されます。値は本番と同じです。新しい境界を使うときは、このリポジトリを更新してデプロイし直します
 - data.queria.io の上限は IP アドレスごとに 1 分 300 回のデータファイルの読みです。足りないときは、Queria の API トークン（`qk_`）を secret の `QUERIA_TOKEN` に入れます。上限がトークンごとに 1 分 3,000 回になります。`read -rs` でトークンを入力すると、シェルの履歴に残りません
 
