@@ -16,7 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: index
+  # ほかの PR の実行を待っている間に取り消されないよう、ブランチごとに分ける
+  group: index-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -28,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [area, company, us, point]
+        name: [area, company, company_page, us, point]
     steps:
       # 地点の索引は一時ファイルに 55GB ほど使う
       - if: matrix.name == 'point'

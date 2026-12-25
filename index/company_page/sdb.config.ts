@@ -5,22 +5,23 @@ import { exact } from "static-db-builder/engine/sstable";
 
 import { dataset, host, output } from "../shared.ts";
 
-const search = contains("name", { normalize: ["nfkc", "lowercase"] });
-const LISTED =
-  "page_key, country, company_id, name, name_en, ticker, location, industry, is_listed";
+const partOf = (column: string) => contains(column, { normalize: ["nfkc", "lowercase"] });
+const LISTED = `page_key, country, company_id, name, name_en, ticker, location, industry, is_listed,
+  latest_revenue, latest_revenue_currency`;
 
 export default {
   source: dataset("company_profile", {
     pages: "select * from company_pages",
-    names: `select ${LISTED}, latest_revenue, latest_revenue_currency from company_names`,
-    english_names: `select ${LISTED}, latest_revenue, latest_revenue_currency from company_names where name_en is not null`,
-    tickers: `select ${LISTED}, latest_revenue, latest_revenue_currency from company_names where ticker is not null`,
+    names: `select ${LISTED} from company_names`,
+    // 名前と同じ英語名 (米国の会社) は names で引けるので、違うものだけにする
+    english_names: `select ${LISTED} from company_names where lower(name_en) <> lower(name)`,
+    tickers: `select ${LISTED} from company_names where ticker is not null`,
   }),
   schema: "profile",
   indexes: {
     pages: { byKey: exact("page_key") },
-    names: { search },
-    english_names: { search: contains("name_en", { normalize: ["nfkc", "lowercase"] }) },
+    names: { search: partOf("name") },
+    english_names: { search: partOf("name_en") },
     tickers: { byTicker: prefix("ticker") },
   },
   host: host("company_page"),
