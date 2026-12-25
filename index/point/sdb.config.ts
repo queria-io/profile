@@ -23,6 +23,10 @@ export default {
     pluvial_flood: inundation("pluvial_flood"),
     storm_surge: inundation("storm_surge"),
     tsunami: inundation("tsunami"),
+    flood_duration: `select river_name, duration_rank, duration_label, as_of, ${GEOMETRY}
+      from flood_duration`,
+    flood_collapse: `select river_name, hazard_class, hazard_label, as_of, ${GEOMETRY}
+      from flood_collapse`,
     landslide: `select phenomenon_code, phenomenon, zone_code, zone_type, is_designated, zone_name, as_of, ${GEOMETRY}
       from landslide`,
     liquefaction:
@@ -35,6 +39,8 @@ export default {
     pluvial_flood: at,
     storm_surge: atIn(8_192),
     tsunami: atIn(32_768),
+    flood_duration: at,
+    flood_collapse: at,
     landslide: at,
     liquefaction: { byMesh: exact("mesh_code") },
     coverage: { all: all({ order: ["layer", "area_code", "as_of"] }) },

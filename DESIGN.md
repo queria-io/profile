@@ -148,8 +148,8 @@ GET /v1/areas/13212001001/similar?limit=5
   "area": { "code": "13212001001", "level": "small_area", "name": "日野市多摩平一丁目", "local_government_code": null, "prefecture_code": "13", "parent_code": "13212" },
   "results": [
     {
-      "area": { "code": "14109029103", "level": "small_area", "name": "横浜市港北区大倉山三丁目", "local_government_code": null, "prefecture_code": "14", "parent_code": "14109" },
-      "distance": 0.41
+      "area": { "code": "27226012001", "level": "small_area", "name": "藤井寺市岡一丁目", "local_government_code": null, "prefecture_code": "27", "parent_code": "27226" },
+      "distance": 0.566
     }
   ],
   "source": { "dataset": "queria/area_profile", "version": "01a1c830-…", "attribution": "…" }
@@ -185,9 +185,9 @@ GET /v1/areas/13212001001/similar?limit=5
 - Worker は渡された町丁目の行を引いてベクトルを取り、全件のベクトル (約 7.5 MB、バージョンごとに 1 回読む) と比べる。近似はしない。ベクトルの無い町丁目は、`index/area` で存在だけを確かめる
 - 実測 (Node.js、手元のファイル): 169,482 件で索引は 25.6 MB。Workers と R2 では未計測
 
-## 地点の追加項目: 浸水継続時間・家屋倒壊等氾濫想定区域・比高・傾斜 (案)
+## 地点の追加項目: 浸水継続時間・家屋倒壊等氾濫想定区域・比高・傾斜
 
-`/v1/points` の `include` に 3 つの名前を足す案。実装はまだ無く、応答の形を先に決めるために書く。既定の応答 (用途地域・洪水・標高) と読み取りの回数は変えない。
+`/v1/points` の `include` に足す 3 つの名前。`flood_duration` と `flood_collapse` は実装済みで、`terrain` は案 (応答の形を先に決めるために書く)。既定の応答 (用途地域・洪水・標高) と読み取りの回数は変えない。
 
 | 名前 | 追加する項目 | 応答のキー | 元のデータ |
 | --- | --- | --- | --- |
@@ -229,12 +229,9 @@ GET /v1/areas/13212001001/similar?limit=5
 
 ### 入れる順
 
-1. dbt に `main.flood_duration`・`main.flood_collapse` を足し、`queria/point_profile` を公開する
-2. `index/point` に 2 表を足して `sdb build --update` を実行し、R2 に置く
-3. Worker・README・OpenAPI に `flood_duration`・`flood_collapse` を足す
-4. 地形のタイルの形式を elevation の仕様に書き、タイルを作ってから `terrain` を足す
+`flood_duration`・`flood_collapse` は表・索引・Worker まで入っている。`terrain` は、地形のタイルの形式を elevation の仕様に書き、タイルを作ってから足す。
 
-### 決めること
+### 決めること (terrain)
 
 - 比高の「周り」の範囲。案は点から半径 250m の画素の平均
 - 傾斜の計算に使う画素。案は点の画素とその周り 8 画素 (約 10m の画素なので、約 30m 四方の傾き)
