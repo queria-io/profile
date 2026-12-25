@@ -1,5 +1,6 @@
-// 索引を作り直して R2 に置く: node index/deploy.ts <area|similar|company|company_page|us|point>
-// 使っている索引がデータセットの最新のバージョンなら何もしない
+// 索引を作り直して R2 に置く: node index/deploy.ts <area|similar|company|company_page|company_data|us|point>
+// 使っている索引がデータセットの最新のバージョンなら何もしない。
+// company_data は多くのデータセットから作るので、毎回作り直す (元の表は COMPANY_DATA_DIR にある)
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
@@ -17,22 +18,28 @@ const DATASETS = {
 const isIndex = (name: string): name is keyof typeof DATASETS => Object.hasOwn(DATASETS, name);
 
 const name = process.argv[2] ?? "";
-if (!isIndex(name))
-  throw new Error(`Usage: node index/deploy.ts ${Object.keys(DATASETS).join("|")}`);
+if (!isIndex(name) && name !== "company_data")
+  throw new Error(`Usage: node index/deploy.ts ${Object.keys(DATASETS).join("|")}|company_data`);
 
 const { search } = await import(`../src/index-${name}.generated.ts`);
 
-const mainVersion = async () => {
-  const url = `https://data.queria.io/datasets/queria/${DATASETS[name]}/refs/heads/main`;
+const mainVersion = async (dataset: string) => {
+  const url = `https://data.queria.io/datasets/queria/${dataset}/refs/heads/main`;
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${response.status} ${url}`);
   return (await response.text()).trim();
 };
 
-const [latest, current] = await Promise.all([
-  mainVersion(),
-  host(name).storage?.().read(`current/${search.destination.pin.current}.json`),
-]);
+const isUpToDate = async (dataset: string) => {
+  const [latest, current] = await Promise.all([
+    mainVersion(dataset),
+    host(name).storage?.().read(`current/${search.destination.pin.current}.json`),
+  ]);
+  return (
+    !!current &&
+    JSON.parse(new TextDecoder().decode(current.data)).versions[0].sourceVersion === latest
+  );
+};
 
 const sdb = (...args: string[]) =>
   execFileSync(join(import.meta.dirname, "../node_modules/.bin/sdb"), args, {
@@ -40,10 +47,7 @@ const sdb = (...args: string[]) =>
     stdio: "inherit",
   });
 
-if (
-  current &&
-  JSON.parse(new TextDecoder().decode(current.data)).versions[0].sourceVersion === latest
-) {
+if (isIndex(name) && (await isUpToDate(DATASETS[name]))) {
   console.log(`${name} is up to date`);
 } else {
   sdb("deploy");
