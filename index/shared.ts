@@ -8,8 +8,6 @@ import { fdl } from "static-db-builder/source/fdl";
 import { folder } from "static-db-builder/source/folder";
 import { views } from "static-db-builder/source/views";
 
-import { INDEX_ROOT } from "../src/columns.ts";
-
 const { DATA_URL = "https://data.queria.io/", FIXTURE_DIR, FIXTURE_INDEX_DIR } = process.env;
 
 /** データセット queria/<name> の表から、SQL で索引の表を作る。テストは FIXTURE_DIR/<name>/ の Parquet を読む */
@@ -20,17 +18,16 @@ export const dataset = (name: string, queries: Record<string, string>): SourcePl
   );
 
 /**
- * 索引を置く R2。バケットは INDEX_BUCKET で選ぶ (既定は stg)。sdb deploy は環境変数 R2_ACCESS_KEY_ID と R2_SECRET_ACCESS_KEY も読む。
+ * 索引を置く R2 (cloudflare.config.ts の INDEX)。sdb deploy は環境変数 R2_ACCESS_KEY_ID と R2_SECRET_ACCESS_KEY も読む。
  * テスト (index/fixture.ts) は手元のフォルダーに置く
  */
 export const host = (name: string) =>
   FIXTURE_INDEX_DIR
-    ? local(join(FIXTURE_INDEX_DIR, name), { versioned: true, latencyMs: 30 })
+    ? local(join(FIXTURE_INDEX_DIR, name), { versioned: true })
     : r2({
         accountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? "",
-        bucket: process.env.INDEX_BUCKET ?? "profile-index-stg",
-        prefix: `${INDEX_ROOT}${name}/`,
-        latencyMs: 30,
+        bucket: "profile-index",
+        prefix: `${name}/`,
       });
 
 export const output = (name: string) =>

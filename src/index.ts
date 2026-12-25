@@ -13,12 +13,14 @@ import { type ReadLog } from "./parquet";
 import { MAX_POINT_BATCH, pointInclude } from "./point-options";
 import { findPoint, type PointEnv, pointSources } from "./points";
 import { findAreas, findCompanies } from "./profile";
+import { checkRequest as checkRelations, findRelations } from "./relations";
 import { openArea, openCompany, openUs } from "./search-index";
 
 export type Env = PointEnv &
   ApiBindings & {
-    /** 索引と境界タイルを R2 でなくこの URL から読む (セルフホストと手元の開発、cloudflare.config.ts) */
+    /** 境界タイルと索引を R2 でなくこの URL から読む (セルフホストと手元の開発、cloudflare.config.ts) */
     ASSETS_URL?: string;
+    INDEX_URL?: string;
   };
 
 type AppEnv = { Bindings: Env; Variables: { log: ReadLog } };
@@ -29,15 +31,12 @@ const MAX_BATCH = 100;
 const DOCS_CACHE = { "cache-control": "public, max-age=3600" };
 
 /** 索引と境界タイルの読み先と waitUntil を足した env */
-const envOf = (c: C): Env => {
-  const assets = c.env.ASSETS_URL ? urlBucket(c.env.ASSETS_URL) : undefined;
-  return {
-    ...c.env,
-    ASSETS: assets ?? c.env.ASSETS,
-    INDEX: assets ?? c.env.INDEX,
-    waitUntil: waitUntilOf(c),
-  };
-};
+const envOf = (c: C): Env => ({
+  ...c.env,
+  ASSETS: c.env.ASSETS_URL ? urlBucket(c.env.ASSETS_URL) : c.env.ASSETS,
+  INDEX: c.env.INDEX_URL ? urlBucket(c.env.INDEX_URL) : c.env.INDEX,
+  waitUntil: waitUntilOf(c),
+});
 
 /** 1 件の応答。見つからなければ 404 か 400 (エラーの code で分ける) */
 const single = <T extends { code: string }>(
@@ -172,6 +171,30 @@ app.get("/v1/companies/:id/financials", async (c) => {
   const open = country === "US" ? openUs : openCompany;
   const index = await open(envOf(c), c.get("log"));
   const found = await findFinancials(index, checked.id, country, checked.t);
+  return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
+});
+
+const RELATION_QUERY = [
+  "role",
+  "relation",
+  "min_ratio",
+  "include_trust_accounts",
+  "limit",
+] as const;
+
+/** /v1/companies/{legal_entity_number}/relations (src/relations.ts) */
+app.get("/v1/companies/:id/relations", async (c) => {
+  rejectUnknown(new URL(c.req.url).searchParams, RELATION_QUERY);
+  const query = Object.fromEntries(
+    RELATION_QUERY.map((name) => [name, c.req.query(name) ?? null]),
+  ) as Record<(typeof RELATION_QUERY)[number], string | null>;
+  const filter = checkRelations(c.req.param("id"), query);
+  if ("error" in filter) return reject("invalid_request", filter.error.message);
+  const found = await findRelations(
+    await openCompany(envOf(c), c.get("log")),
+    c.req.param("id"),
+    filter,
+  );
   return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
 });
 

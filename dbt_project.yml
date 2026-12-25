@@ -45,6 +45,8 @@ models:
             - "RESET partitioned_write_max_open_files"
         liquefaction: *by_mesh1
         landslide: *by_mesh1
+        flood_duration: *by_mesh1
+        flood_collapse: *by_mesh1
         # 浸水は緯度の帯ごとに INSERT を重ねるので、設定を戻すのはモデルの post-hook の最後
         # (models/main/mart/inundation.sql) に、INSERT のあとに並べて書く
         inundation:

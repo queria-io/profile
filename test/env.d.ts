@@ -13,8 +13,10 @@ declare namespace Cloudflare {
 }
 
 declare module "virtual:fixture" {
-  /** R2 の queria-assets に置く索引と境界タイル */
-  export const assets: Record<string, ArrayBuffer>;
+  /** R2 の profile-index に置く索引 */
+  export const index: Record<string, ArrayBuffer>;
+  /** R2 の queria-assets に置く境界タイル */
+  export const boundaries: ArrayBuffer;
   /** DATA に置く標高のデータセット */
   export const data: Record<string, ArrayBuffer>;
 }

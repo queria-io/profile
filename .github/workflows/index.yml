@@ -1,6 +1,6 @@
 name: Index
 
-# データセットが新しくなっていたら、API が読む索引 (index/) を作り直して stg の R2 に置く
+# データセットが新しくなっていたら、API が読む索引 (index/) を作り直して R2 (profile-index) に置く。本番と stg が同じ索引を読む
 on:
   schedule:
     - cron: "0 1 * * *"
@@ -16,7 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: index
+  # ほかの PR の実行を待っている間に取り消されないよう、ブランチごとに分ける
+  group: index-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -28,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [area, company, us, point]
+        name: [area, company, company_page, us, point]
     steps:
       # 地点の索引は一時ファイルに 55GB ほど使う
       - if: matrix.name == 'point'
@@ -42,7 +43,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node index/deploy.ts ${{ matrix.name }}
         env:
-          INDEX_BUCKET: profile-index-stg
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

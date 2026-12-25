@@ -1,4 +1,4 @@
-// 索引を作り直して R2 に置く: node index/deploy.ts <area|company|us|point>
+// 索引を作り直して R2 に置く: node index/deploy.ts <area|company|company_page|us|point>
 // 使っている索引がデータセットの最新のバージョンなら何もしない
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { host } from "./shared.ts";
 const DATASETS = {
   area: "area_profile",
   company: "company_profile",
+  company_page: "company_profile",
   us: "us_filings",
   point: "point_profile",
 };
@@ -38,7 +39,10 @@ const sdb = (...args: string[]) =>
     stdio: "inherit",
   });
 
-if (current && JSON.parse(new TextDecoder().decode(current.data)).versions[0].version === latest) {
+if (
+  current &&
+  JSON.parse(new TextDecoder().decode(current.data)).versions[0].sourceVersion === latest
+) {
   console.log(`${name} is up to date`);
 } else {
   sdb("deploy");
