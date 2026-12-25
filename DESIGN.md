@@ -219,8 +219,10 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 | `company_page` | `company_profile` | 会社のページをキー (`JP-<法人番号>`・`US-<CIK>`) で、会社の一覧を名前の一部か証券コードの先頭で、上位 100 社の順位を国・指標・業種で |
 | `us` | `us_filings` | 財務を CIK で |
 | `point` | `point_profile` | 用途地域・洪水・内水・高潮・津波・土砂災害を点で、液状化を 250m メッシュコードで。`coverage` は丸ごと |
+| `metrics` | データセットの説明ファイルの数字の定義 (`metrics` と `annotations.queria.metrics`) | 数字を題と別名の一部で、値を数字と軸の値のキー (`<データセット>.<スキーマ>.<表>.<数字>|<軸の値>|…`) で、数字ごとの値の一覧を数字のキーで |
 
-- `population_history` と `company_page` は API の応答には使わず、公開の URL (`https://profile-index.queria.io/`) から直接読む画面のために置く
+- `metrics` の元は表ではなく、`dataset-shared` の `scripts/metric_values.py write` が定義から計算した Parquet。`.github/workflows/metrics.yml` (手動) が計算して置く
+- `population_history`・`company_page`・`metrics` は API の応答には使わず、公開の URL (`https://profile-index.queria.io/`) から直接読む画面のために置く
 - コードで引く表は、キーの順に並べた 1 つのファイルにする (SDB の sstable)。どの範囲に何があるかの一覧はバージョンごとに 1 回だけ読んで isolate に覚え、2 回目からは行のある所だけを読む
 - 点で引く表は、多角形を約 1km の区画に切り、区画の番号で分けたファイルにする (SDB の `covers()`)。点の入る区画のファイルを 1 つ読めば、点を含む区域がすべて分かる
 - 索引をデータセットごとに分けるのは、更新の時期が違うため。応答の `source.version` は、索引の元にしたデータセットのバージョン
