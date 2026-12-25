@@ -134,9 +134,9 @@
 - 多角形をメッシュで切っておくと、索引を作るときの 1 行が小さくなり、重い多角形を何度も切り直さずに済む
 - メッシュコードの式は `macros/mesh.sql` と `src/mesh.ts` で同じにする
 
-## 地点の追加項目: 浸水継続時間・家屋倒壊等氾濫想定区域・比高・傾斜 (案)
+## 地点の追加項目: 浸水継続時間・家屋倒壊等氾濫想定区域・比高・傾斜
 
-`/v1/points` の `include` に 3 つの名前を足す案。実装はまだ無く、応答の形を先に決めるために書く。既定の応答 (用途地域・洪水・標高) と読み取りの回数は変えない。
+`/v1/points` の `include` に足す 3 つの名前。`flood_duration` と `flood_collapse` は実装済みで、`terrain` は案 (応答の形を先に決めるために書く)。既定の応答 (用途地域・洪水・標高) と読み取りの回数は変えない。
 
 | 名前 | 追加する項目 | 応答のキー | 元のデータ |
 | --- | --- | --- | --- |
@@ -178,12 +178,9 @@
 
 ### 入れる順
 
-1. dbt に `main.flood_duration`・`main.flood_collapse` を足し、`queria/point_profile` を公開する
-2. `index/point` に 2 表を足して `sdb build --update` を実行し、R2 に置く
-3. Worker・README・OpenAPI に `flood_duration`・`flood_collapse` を足す
-4. 地形のタイルの形式を elevation の仕様に書き、タイルを作ってから `terrain` を足す
+`flood_duration`・`flood_collapse` は表・索引・Worker まで入っている。`terrain` は、地形のタイルの形式を elevation の仕様に書き、タイルを作ってから足す。
 
-### 決めること
+### 決めること (terrain)
 
 - 比高の「周り」の範囲。案は点から半径 250m の画素の平均
 - 傾斜の計算に使う画素。案は点の画素とその周り 8 画素 (約 10m の画素なので、約 30m 四方の傾き)

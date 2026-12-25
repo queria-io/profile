@@ -1,7 +1,13 @@
 import { reject } from "./api/app";
 
 export const EXTRA_HAZARDS = ["pluvial_flood", "storm_surge", "tsunami"] as const;
-export const POINT_GROUPS = [...EXTRA_HAZARDS, "landslide", "liquefaction"] as const;
+export const POINT_GROUPS = [
+  ...EXTRA_HAZARDS,
+  "flood_duration",
+  "flood_collapse",
+  "landslide",
+  "liquefaction",
+] as const;
 export const MAX_POINT_BATCH = 50;
 
 export const pointInclude = (value: unknown): ReadonlySet<string> => {

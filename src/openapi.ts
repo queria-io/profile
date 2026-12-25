@@ -564,9 +564,36 @@ export const openapi = {
               pluvial_flood: item({ oneOf: [{ type: "null" }, depth] }),
               storm_surge: item({ oneOf: [{ type: "null" }, depth] }),
               tsunami: item({ oneOf: [{ type: "null" }, depth] }),
+              flood_duration: item({
+                oneOf: [
+                  { type: "null" },
+                  object({
+                    duration_label: nullable("string", "浸水継続時間の区分。元のデータの表記"),
+                    duration_rank: nullable("integer", "区分の番号 (1〜7)。大きいほど長い"),
+                    rivers: {
+                      type: "array",
+                      description: "河川ごとの最も長い区分。長い順",
+                      items: { type: "object" },
+                    },
+                  }),
+                ],
+              }),
             },
             ["flood"],
           ),
+          flood_collapse: item({
+            oneOf: [
+              { type: "null" },
+              object({
+                zones: {
+                  type: "array",
+                  description:
+                    "点を含む家屋倒壊等氾濫想定区域。river_name と hazard_class (1=氾濫流、2=河岸侵食)・hazard_label",
+                  items: { type: "object" },
+                },
+              }),
+            ],
+          }),
           landslide: item({ type: ["array", "null"], items: { type: "object" } }),
           liquefaction: item({ oneOf: [{ type: "null" }, { type: "object" }] }),
           elevation: item({
