@@ -37,6 +37,7 @@ TABLES = {
     "area_profile/indicators_by_small_area": f"ap.profile.indicators_by_small_area WHERE {SMALL_AREA} ORDER BY key_code",
     "company_profile/companies": f"cp.profile.companies WHERE {COMPANIES} ORDER BY legal_entity_number",
     "company_profile/financials": f"cp.profile.financials WHERE {COMPANIES} ORDER BY legal_entity_number, period_end, disclosed_at, document_id",
+    "company_profile/company_relations": "cp.profile.company_relations WHERE holder_legal_entity_number LIKE '%771' OR investee_legal_entity_number LIKE '%771' ORDER BY holder_legal_entity_number, investee_legal_entity_number, relation_id",
     "us_filings/company_financial_history": f"us.filings.company_financial_history WHERE {US_COMPANIES} ORDER BY cik, period_end, disclosed_at",
 }
 for name, rows in TABLES.items():

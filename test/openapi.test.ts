@@ -15,6 +15,7 @@ describe("仕様書", () => {
       "/v1/companies/batch",
       "/v1/companies/{id}/financials",
       "/v1/companies/{legal_entity_number}",
+      "/v1/companies/{legal_entity_number}/relations",
       "/v1/points",
       "/v1/points/batch",
     ]);
