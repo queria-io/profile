@@ -142,10 +142,10 @@ GET /v1/areas/13212001001/similar?limit=5
 
 ```json
 {
-  "area": { "code": "13212001001", "level": "small_area", "name": "多摩平一丁目", "local_government_code": null, "prefecture_code": "13", "parent_code": "13212" },
+  "area": { "code": "13212001001", "level": "small_area", "name": "日野市多摩平一丁目", "local_government_code": null, "prefecture_code": "13", "parent_code": "13212" },
   "results": [
     {
-      "area": { "code": "14109029103", "level": "small_area", "name": "大倉山三丁目", "local_government_code": null, "prefecture_code": "14", "parent_code": "14109" },
+      "area": { "code": "14109029103", "level": "small_area", "name": "横浜市港北区大倉山三丁目", "local_government_code": null, "prefecture_code": "14", "parent_code": "14109" },
       "distance": 0.41
     }
   ],
