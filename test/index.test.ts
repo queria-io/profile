@@ -27,6 +27,7 @@ describe("未定義のパラメータ", () => {
     "/areas/08220",
     "/companies/1180301018771",
     "/companies/1180301018771/financials?country=JP",
+    "/companies/1180301018771/relations",
     "/points?latitude=36&longitude=140",
   ])("GET %s で未知のクエリを拒否する", async (path) => {
     const response = await get(`${path}${path.includes("?") ? "&" : "?"}extra=1`);

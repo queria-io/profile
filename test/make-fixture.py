@@ -51,6 +51,7 @@ TABLES = {
     "area_profile/population_by_area": f"ap.profile.population_by_area WHERE area_code IN ({', '.join(repr(c) for c in CITY_CODES)}) ORDER BY area_code, source, reference_date",
     "company_profile/companies": f"cp.profile.companies WHERE {COMPANIES} ORDER BY legal_entity_number",
     "company_profile/financials": f"cp.profile.financials WHERE {COMPANIES} ORDER BY legal_entity_number, period_end, disclosed_at, document_id",
+    "company_profile/company_relations": "cp.profile.company_relations WHERE holder_legal_entity_number LIKE '%771' OR investee_legal_entity_number LIKE '%771' ORDER BY holder_legal_entity_number, investee_legal_entity_number, relation_id",
     "us_filings/company_financial_history": f"us.filings.company_financial_history WHERE {US_COMPANIES} ORDER BY cik, period_end, disclosed_at",
 }
 for name, rows in TABLES.items():
