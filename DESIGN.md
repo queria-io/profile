@@ -131,6 +131,60 @@
 - 多角形をメッシュで切っておくと、索引を作るときの 1 行が小さくなり、重い多角形を何度も切り直さずに済む
 - メッシュコードの式は `macros/mesh.sql` と `src/mesh.ts` で同じにする
 
+## 地点の追加項目: 浸水継続時間・家屋倒壊等氾濫想定区域・比高・傾斜 (案)
+
+`/v1/points` の `include` に 3 つの名前を足す案。実装はまだ無く、応答の形を先に決めるために書く。既定の応答 (用途地域・洪水・標高) と読み取りの回数は変えない。
+
+| 名前 | 追加する項目 | 応答のキー | 元のデータ |
+| --- | --- | --- | --- |
+| `flood_duration` | 洪水の浸水継続時間 (想定最大規模) | `inundation.flood_duration` | `nlftp.hazard.flood_duration_areas` |
+| `flood_collapse` | 家屋倒壊等氾濫想定区域 (氾濫流・河岸侵食) | `flood_collapse` | `nlftp.hazard.flood_collapse_areas` |
+| `terrain` | 傾斜と比高 | `terrain` | `queria/elevation` に足す地形のタイル |
+
+```json
+{
+  "inundation": {
+    "flood_duration": {
+      "value": {
+        "duration_label": "12時間以上24時間未満", "duration_rank": 2,
+        "rivers": [{ "river_name": "荒川", "duration_label": "12時間以上24時間未満", "duration_rank": 2 }]
+      },
+      "covered": null, "as_of": "2025", "source": "nlftp.hazard.flood_duration_areas"
+    }
+  },
+  "flood_collapse": {
+    "value": { "zones": [{ "river_name": "荒川", "hazard_class": 1, "hazard_label": "氾濫流" }] },
+    "covered": null, "as_of": "2025", "source": "nlftp.hazard.flood_collapse_areas"
+  },
+  "terrain": {
+    "value": { "slope": 1.8, "relative_height": -2.4 },
+    "covered": true, "as_of": null, "source": "elevation.main.tiles"
+  }
+}
+```
+
+- 浸水継続時間は洪水 (`inundation.flood`) と同じ形にする。点を含む区域が複数の河川にあるときは、`duration_rank` が最大の行を `value` の先頭に置き、河川ごとの行を `rivers` に並べる。`duration_label` と `duration_rank` は元の表の値をそのまま返す。時間の下限と上限を数値で返すかは、元の表に数値の列が入ってから決める
+- 家屋倒壊等氾濫想定区域は、点を含む区域の行を `zones` に並べる。`hazard_class` と `hazard_label` は元の表の値をそのまま返す。氾濫流と河岸侵食の両方に入る点は 2 行になる
+- どちらも区域の外は `value: null`、`covered` は洪水と同じく null (地域ごとの収録を数えられないため)
+- `terrain.value.slope` は度、`relative_height` は m。`relative_height` は点の画素の標高から周りの平均の標高を引いた値で、負なら周りより低い
+- 傾斜と比高は API で計算しない。標高のタイルから前もって計算した地形のタイルを `queria/elevation` に足し、Worker は標高と同じ読み方で点を含む画素の値を返す。タイルの形式は [queria-io/elevation の `docs/spec.md`](https://github.com/queria-io/elevation/blob/main/docs/spec.md) に先に書く
+
+### 索引
+
+`main.flood_duration` と `main.flood_collapse` を `main.inundation` と同じ作り (3 次メッシュで切る、1 次メッシュごとのファイル、3 次メッシュコードの順) で足し、索引も 1 表ずつ分ける。指定されなかった表は読まない。読み取りは `flood_duration`・`flood_collapse` がそれぞれ 1 回、`terrain` は標高と同じタイルの範囲なら 1 回増える。
+
+### 入れる順
+
+1. dbt に `main.flood_duration`・`main.flood_collapse` を足し、`queria/point_profile` を公開する
+2. `index/point` に 2 表を足して `sdb build --update` を実行し、R2 に置く
+3. Worker・README・OpenAPI に `flood_duration`・`flood_collapse` を足す
+4. 地形のタイルの形式を elevation の仕様に書き、タイルを作ってから `terrain` を足す
+
+### 決めること
+
+- 比高の「周り」の範囲。案は点から半径 250m の画素の平均
+- 傾斜の計算に使う画素。案は点の画素とその周り 8 画素 (約 10m の画素なので、約 30m 四方の傾き)
+
 ## 法人の財務 (`/v1/companies/{id}/financials`)
 
 年次の開示書類 (日本は有価証券報告書と訂正有価証券報告書、米国は 10-K・20-F・40-F とその訂正) の財務の値を、決算期ごとに返す。`as_of` を渡すと、その時点で公表済みだった書類の値を返し、後の訂正を混ぜない。手元の時系列 (株価など) と組み合わせて検証するときに、その時点では知り得なかった値を使わずに済む。
