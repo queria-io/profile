@@ -33,7 +33,7 @@ pnpm exec sdb build            # 公開のデータセットから手元に作�
 pnpm exec sdb build --update   # 列や引き方を変えたとき。src/index-us.generated.ts を書き換える
 ```
 
-`point` のビルドは 30 分ほどかかり、一時ファイルにディスクを 60GB ほど使います。R2 に置くのは `.github/workflows/index.yml` で、stg のバケット（`profile-index-stg`）に `node index/deploy.ts <名前>` で置きます。毎日データセットが新しくなった分だけを作り直し、`index/` を変えた PR でも動くので、マージの前に新しい形の索引がそろいます。本番のバケットには、`INDEX_BUCKET=queria-assets` を付けて同じコマンドを実行します。索引を置いてから Worker をデプロイしてください。
+`point` のビルドは 25 分ほどかかり、一時ファイルにディスクを 55GB ほど使います。R2 に置くのは `.github/workflows/index.yml` で、stg のバケット（`profile-index-stg`）に `node index/deploy.ts <名前>` で置きます。毎日データセットが新しくなった分だけを作り直し、`index/` を変えた PR でも動くので、マージの前に新しい形の索引がそろいます。本番のバケットには、`INDEX_BUCKET=queria-assets` を付けて同じコマンドを実行します。索引を置いてから Worker をデプロイしてください。
 
 `lookup byte budget` でビルドが止まったら、エラーに出た表の `buckets` を `tables` の設定で増やします。
 
