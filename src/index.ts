@@ -1,7 +1,7 @@
 // プロファイル API (DESIGN.md)。地域コード・法人番号から、area_profile・company_profile の 1 行を返す。
 // 座標からは、その地点の属性を point_profile から返す。
 // エラーの形・CORS・API キーの照合 (/v1/*) は共通 (src/api)
-import { type ApiBindings, apiApp, fail, reject, waitUntilOf } from "./api/app";
+import { type ApiBindings, apiApp, fail, reject, rows, waitUntilOf } from "./api/app";
 import { rejectUnknown } from "./api/parameters";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Context } from "hono";
@@ -92,7 +92,13 @@ const coordinates = (latitude: unknown, longitude: unknown): Coordinates | null 
 
 const INVALID_POINT = "Pass latitude and longitude as numbers";
 
-const app = apiApp<AppEnv>("profile");
+const app = apiApp<AppEnv>("profile", undefined, {
+  units: {
+    "/v1/points/batch": (body) => rows(body.points, MAX_POINT_BATCH),
+    "/v1/areas/batch": (body) => rows(body.codes, MAX_BATCH),
+    "/v1/companies/batch": (body) => rows(body.codes, MAX_BATCH),
+  },
+});
 
 app.use("*", async (c, next) => {
   const log: ReadLog = { reads: 0, bytes: 0 };
