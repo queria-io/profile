@@ -1,5 +1,7 @@
 $schema: https://tabledoc.queria.io/schemas/table/v1.json
-title: 家屋倒壊等氾濫想定区域（メッシュ別）
+title:
+  ja: 家屋倒壊等氾濫想定区域（メッシュ別）
+  en: Areas where flooding may destroy houses, by grid square
 description: |-
   洪水のときに家屋の倒壊・流失のおそれがある区域（氾濫流・河岸侵食）を 3 次メッシュで切り分けた表です。元は nlftp の hazard.flood_collapse_areas（A31a）です。
 
