@@ -4,8 +4,6 @@ import { join, relative } from "node:path";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig, type Plugin } from "vitest/config";
 
-import { INDEX_ROOT } from "./src/columns.ts";
-
 const FIXTURE_DIR = join(import.meta.dirname, "test/fixture");
 /** index/fixture.ts が作る索引 */
 const INDEX_DIR = join(import.meta.dirname, "test/index");
@@ -21,7 +19,7 @@ const filesIn = (dir: string) =>
 
 /**
  * テストのデータを { R2 のキー: ArrayBuffer } として import できるようにする。
- * assets は R2 の queria-assets に、data は data.queria.io の代わりの DATA に置く
+ * index は R2 の profile-index に、boundaries は queria-assets に、data は data.queria.io の代わりの DATA に置く
  */
 const fixture: Plugin = {
   name: "fixture",
@@ -32,10 +30,8 @@ const fixture: Plugin = {
       `{${files.map((f) => `${JSON.stringify(prefix + f)}: ${bytesOf(join(dir, f))}`).join(",\n")}}`;
     const elevation = filesIn(FIXTURE_DIR).filter((f) => /^(elevation|assets)[./]/.test(f));
     return `export const data = ${entries(FIXTURE_DIR, elevation, "fixture/")};
-export const assets = {
-  ...${entries(INDEX_DIR, filesIn(INDEX_DIR), INDEX_ROOT)},
-  ...${entries(FIXTURE_DIR, ["boundaries.pmtiles"], "")},
-};`;
+export const index = ${entries(INDEX_DIR, filesIn(INDEX_DIR), "")};
+export const boundaries = ${bytesOf(join(FIXTURE_DIR, "boundaries.pmtiles"))};`;
   },
 };
 

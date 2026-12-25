@@ -2,6 +2,7 @@
 // (test/openapi.test.ts が、経路と仕様書のパスがそろっていることを確かめる)。指標の名前は src/indicators.ts から作る
 import { ITEMS } from "./columns";
 import { COUNTRIES } from "./financials";
+import { DEFAULT_LIMIT, MAX_LIMIT, RELATIONS, ROLES } from "./relations";
 import { MAX_POINT_BATCH, POINT_GROUPS } from "./point-options";
 import { CITY, COMPANY, type Indicator, SMALL } from "./indicators";
 
@@ -310,6 +311,60 @@ export const openapi = {
         },
       },
     },
+    "/v1/companies/{legal_entity_number}/relations": {
+      get: {
+        summary: "法人の出資の関係 (親会社・子会社・関連会社・大株主)",
+        description:
+          "その法人に出資している会社と、その法人が出資している会社を返します。有価証券報告書の「大株主の状況」と「関係会社の状況」の最新の年度から作った company_profile.profile.company_relations の行のままです。同じ 2 社の関係は 1 行にまとまっています。返すのは 1 段だけで、2 段先は返ってきた法人番号で呼び直します。相手の法人番号は書類に書かれた名前を商号と照合して付けたもので、付かない相手 (外国の子会社など) は id が null です。日本の法人だけです",
+        parameters: [
+          pathParam("legal_entity_number", "法人番号 (13 桁)"),
+          {
+            name: "role",
+            in: "query",
+            required: false,
+            description:
+              "相手の会社の立場。holder は相手がこの法人に出資している、investee はこの法人が相手に出資している。省くと両方",
+            schema: { type: "string", enum: ROLES },
+          },
+          {
+            name: "relation",
+            in: "query",
+            required: false,
+            description:
+              "関係の種類をカンマで区切る。subsidiary は親会社と子会社、affiliate は持分法適用会社とその他の関係会社、shareholder は大株主の一覧にだけ出てくる相手。省くとすべて",
+            schema: { type: "string" },
+            example: "subsidiary,affiliate",
+          },
+          {
+            name: "min_ratio",
+            in: "query",
+            required: false,
+            description: "ratio がこの値以上の行だけを返す (0〜1)。ratio が null の行は返さない",
+            schema: { type: "number", minimum: 0, maximum: 1 },
+          },
+          {
+            name: "include_trust_accounts",
+            in: "query",
+            required: false,
+            description:
+              "true で信託口の行も返す。信託口は信託銀行が名義人の株式で、実際の出資者ではない",
+            schema: { type: "boolean", default: false },
+          },
+          {
+            name: "limit",
+            in: "query",
+            required: false,
+            description: "返す行数。絞り込んだ後の行数は total に入る",
+            schema: { type: "integer", minimum: 1, maximum: MAX_LIMIT, default: DEFAULT_LIMIT },
+          },
+        ],
+        responses: {
+          200: json(ref("Relations"), "関係の強い順、割合の大きい順の関係"),
+          404: error("その法人の関係が無い (code: not_found)"),
+          ...ERRORS,
+        },
+      },
+    },
     "/v1/companies/batch": batch(
       "Company",
       { type: "array", items: { type: "string" } },
@@ -451,6 +506,39 @@ export const openapi = {
                 description: "書類の ID (JP は EDINET の書類管理番号、US は受付番号)",
               },
               url: nullable("string"),
+            }),
+          }),
+        },
+        source: ref("Source"),
+      }),
+      Relations: object({
+        company: object({ id: { type: "string" }, name: { type: "string" } }),
+        total: { type: "integer", description: "絞り込んだ後の行数 (limit で切る前)" },
+        relations: {
+          type: "array",
+          items: object({
+            role: { type: "string", enum: ROLES, description: "相手の会社の立場" },
+            company: object({
+              id: nullable("string", "相手の法人番号。照合できなかった相手は null"),
+              name: {
+                type: "string",
+                description: "法人番号があれば現在の商号、無ければ書類に書かれた名称",
+              },
+            }),
+            relation: { type: "string", enum: RELATIONS },
+            category: nullable("string", "「関係会社の状況」に書かれた区分。大株主だけの行は null"),
+            ratio: nullable("number", "議決権の割合と持株比率の大きいほう (0〜1)"),
+            voting_rights_ratio: nullable("number", "「関係会社の状況」の議決権の割合 (0〜1)"),
+            shareholding_ratio: nullable("number", "「大株主の状況」の持株比率 (0〜1)"),
+            is_trust_account: { type: "boolean", description: "信託口の大株主か" },
+            match_method: nullable(
+              "string",
+              "相手の法人番号の照合の方法。name は同じ商号の現存法人が 1 つだけ、name_and_city は同じ商号の法人のうち書類の住所の市区町村に本店のある法人が 1 つだけ",
+            ),
+            as_of: nullable("string", "関係が書かれた書類の決算期末"),
+            documents: object({
+              holder: nullable("string", "出資する側の書類 (EDINET の書類管理番号)"),
+              investee: nullable("string", "出資される側の書類 (EDINET の書類管理番号)"),
             }),
           }),
         },

@@ -12,6 +12,7 @@
 | `GET /v1/companies/{legal_entity_number}` | 法人番号 (13 桁) | `queria/company_profile` の `profile.companies` の 1 行 |
 | `POST /v1/companies/batch` | 法人番号を 100 件まで | 同じ形の配列 |
 | `GET /v1/companies/{id}/financials?country=&as_of=` | 会社の ID (`country` が JP なら法人番号、US なら CIK) と時点 | JP は `queria/company_profile` の `profile.financials`、US は `queria/us_filings` の `filings.company_financial_history` の、時点で公表済みだった行 |
+| `GET /v1/companies/{legal_entity_number}/relations?role=&relation=&min_ratio=` | 法人番号 (13 桁) と絞り込み | `queria/company_profile` の `profile.company_relations` の、その法人が出資する側か出資される側にある行 |
 | `GET /v1/points?latitude=&longitude=` | 緯度・経度 | `queria/point_profile` の、点を含む区域・メッシュの行 |
 | `POST /v1/points/batch` | 緯度・経度を 50 件まで、共通の `include` は任意 | 同じ形の配列 |
 
@@ -220,19 +221,62 @@
 - 会社名は `as_of` までに公表された最後の書類の提出者名 (後の商号の変更を見せない。最初の書類より前なら最初の書類の名前)。US の表は会社の今の名前しか持たないので、どの行も同じ
 - エラーの `message` は英語 (公開する API のコードは英語で書く)
 
+## 法人の出資の関係 (`/v1/companies/{legal_entity_number}/relations`)
+
+ある法人に出資している会社 (親会社・大株主) と、その法人が出資している会社 (子会社・関連会社・株を持つ先) を返す。取引先の背後にいる親会社を確かめる、グループ会社を一覧にする、同じ株主を持つ会社を探す、といった用途に使う。
+
+```json
+{
+  "company": { "id": "1180301018771", "name": "トヨタ自動車株式会社" },
+  "total": 103,
+  "relations": [
+    {
+      "role": "investee",
+      "company": { "id": "9180301014251", "name": "株式会社デンソー" },
+      "relation": "affiliate", "category": "その他の関係会社",
+      "ratio": 0.223, "voting_rights_ratio": 0.223, "shareholding_ratio": 0.222,
+      "is_trust_account": false, "match_method": "name",
+      "as_of": "2026-03-31",
+      "documents": { "holder": null, "investee": "S100Y9T1" }
+    }
+  ],
+  "source": { "dataset": "queria/company_profile", "version": "…", "attribution": "…" }
+}
+```
+
+- 元は `company_profile.profile.company_relations`。1 行が出資する側 (holder) と出資される側 (investee) の 1 組で、有価証券報告書の「大株主の状況」と「関係会社の状況」の最新の年度から作る。同じ 2 社の関係が複数の箇所にあるとき (大株主と「その他の関係会社」、親会社の書類と子会社の書類) は、データセットで 1 行にまとめてある。API は行を選ぶだけで、まとめ直さない
+- `role` は相手の会社の立場。`holder` は相手がこの法人に出資している、`investee` はこの法人が相手に出資している
+- `relation` は `subsidiary` (親会社と子会社)・`affiliate` (持分法適用会社と、その他の関係会社)・`shareholder` (大株主の一覧にだけ出てくる) の 3 つ。1 行にまとめるときは、この順に強いものを残す。書類に書かれた区分は `category` にそのまま入れる
+- 割合は 0〜1。`voting_rights_ratio` は「関係会社の状況」の議決権の割合、`shareholding_ratio` は「大株主の状況」の持株比率で、`ratio` はその大きいほう。2 つは分母が違う (議決権と発行済株式) ので、足したり平均したりしない
+- 絞り込みはクエリで受け、どれも省ける
+  - `role`: `holder` か `investee`。省くと両方
+  - `relation`: `subsidiary`・`affiliate`・`shareholder` をカンマで区切る。省くとすべて
+  - `min_ratio`: 0〜1。`ratio` がこの値以上の行だけ。`ratio` が null の行は、指定したときは返さない
+  - `include_trust_accounts`: `true` で信託口の行も返す。既定は返さない。信託口は信託銀行が名義人の株式で、実際の出資者ではなく、1 つの信託銀行が 2,000 社を超える会社の大株主に出てくるため
+  - `limit`: 既定 100、上限 500。絞り込んだ後の件数は `total` に入れる
+- 並びは、`relation` の強い順、`ratio` の大きい順 (null は最後)、相手の法人番号の順。ページ送りは持たない。行の多い法人 (100 行を超えるのは 42 社) は絞り込みで減らしてもらう
+- 相手に法人番号が付かない行 (外国の子会社など) は `company.id` を null にして名前で返す。法人番号は書類に書かれた名前を商号と照合して付けたもので、方法を `match_method` に入れる (`name` は同じ商号の現存法人が 1 つだけ、`name_and_city` は同じ商号の法人のうち書類の住所の市区町村に本店のある法人が 1 つだけ)
+- 返すのは 1 段だけ。2 段先 (親会社の親会社、株主の持つほかの会社) は、返ってきた法人番号で呼び直してもらう。段数を受けると、大きな会社から 2 段で数百社、3 段で数千社に広がり、応答の大きさも読み取りの回数も法人によって大きく変わるため
+- 時点は行ごとの `as_of` (書類の決算期末)。提出者ごとに最新の年度だけを持つので、過去の時点の関係は引けない。提出をやめた会社の関係は、古い `as_of` のまま残る
+- `documents` は EDINET の書類管理番号で、関係を書いた側 (`holder`・`investee`) ごとに入れる。書類の URL は返さない (元の表に URL の列が無いため)
+- 索引は `index/company` の `relations`。`company_relations` の行を、出資する側の法人番号と出資される側の法人番号の両方をキーにして並べ (1 行が 2 回入る)、キーで引く (SDB の sstable の `exact()`)。全件 (約 12 万行) の索引は 3.8 MB で、1 社を引く読み取りは 1 回 (約 21 KB。行の最も多い法人の 2,109 行で 74 KB)
+- 日本の法人だけ。米国の会社を足すときは、財務と同じく `country` で分ける
+
 ## データの読み方
 
-データセットの表は、[SDB](https://github.com/queria-io/static-db-builder) で検索用の索引にして R2 の `profile-index/` に置き（バケットは本番が `queria-assets`、stg が `profile-index-stg`）、Worker は索引だけを読む (`src/search-index.ts`)。1 つの検索は R2 の読み取り 1 回で終わる。標高 (`queria/elevation`) と境界は地図のタイルで、タイルの位置から直接読めるので索引にしない。標高は data.queria.io の `datasets/queria/elevation/` を、data-gateway へのサービスバインディング (`GATEWAY`、entrypoint は `Internal`) で読む。この入口は同じ Cloudflare アカウントの Worker 用で、トークンなしで公開データを読める。
+データセットの表は、[SDB](https://github.com/queria-io/static-db-builder) で検索用の索引にして R2 のバケット `profile-index` に置き（本番と stg で共用）、Worker は索引だけを読む (`src/search-index.ts`)。1 つの検索は R2 の読み取り 1 回で終わる。標高 (`queria/elevation`) と境界は地図のタイルで、タイルの位置から直接読めるので索引にしない。標高は data.queria.io の `datasets/queria/elevation/` を、data-gateway へのサービスバインディング (`GATEWAY`、entrypoint は `Internal`) で読む。この入口は同じ Cloudflare アカウントの Worker 用で、トークンなしで公開データを読める。
 
 Queria のほかの API の Worker は、この API を service binding (entrypoint は `Internal`) で呼ぶ。`Internal` は API キーを照合しない。呼んだ側が自分の入口でキーを照合して回数を数えているため。service binding は同じ Cloudflare アカウントの Worker からしか呼べない。
 
 | 索引 (`index/`) | 元のデータセット | 表と引き方 |
 | --- | --- | --- |
-| `area` | `area_profile` | 市区町村を 5 桁・6 桁のコードで、小地域を 9 桁・11 桁のコードで |
-| `company` | `company_profile` | 法人と財務を法人番号で |
+| `area` | `area_profile` | 市区町村を 5 桁・6 桁のコードで、小地域を 9 桁・11 桁のコードで。人口と世帯数の推移 (`population_history`) を地域コードで |
+| `company` | `company_profile` | 法人・財務・出資の関係を法人番号で |
+| `company_page` | `company_profile` | 会社のページをキー (`JP-<法人番号>`・`US-<CIK>`) で、会社の一覧を名前の一部か証券コードの先頭で、上位 100 社の順位を国・指標・業種で |
 | `us` | `us_filings` | 財務を CIK で |
 | `point` | `point_profile` | 用途地域・洪水・内水・高潮・津波・土砂災害を点で、液状化を 250m メッシュコードで。`coverage` は丸ごと |
 
+- `population_history` と `company_page` は API の応答には使わず、公開の URL (`https://profile-index.queria.io/`) から直接読む画面のために置く
 - コードで引く表は、キーの順に並べた 1 つのファイルにする (SDB の sstable)。どの範囲に何があるかの一覧はバージョンごとに 1 回だけ読んで isolate に覚え、2 回目からは行のある所だけを読む
 - 点で引く表は、多角形を約 1km の区画に切り、区画の番号で分けたファイルにする (SDB の `covers()`)。点の入る区画のファイルを 1 つ読めば、点を含む区域がすべて分かる
 - 索引をデータセットごとに分けるのは、更新の時期が違うため。応答の `source.version` は、索引の元にしたデータセットのバージョン
@@ -255,6 +299,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 - 財務は国 (`country`) で ID の種類を分け、パスは増やさない (UD 12/7)
 - 地点の属性は、点を含む区域・メッシュの行を返すだけにする。最寄り駅・避難場所など周りの地点は場所の検索 (places-search) に、地域の統計は `/v1/areas` に置く
 - 値ごとに時点と出典を返す
+- 出資の関係は 1 段だけ返し、同じ 2 社の関係はデータセットで 1 行にまとめる。信託口は既定で返さない
 - データセットは分けたまま (引き当て = geocoder・company_resolver、属性 = area_profile・company_profile) にし、ID だけでつなぐ
 
 ## 未決
