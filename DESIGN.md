@@ -323,7 +323,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 | --- | --- | --- |
 | `area` | `area_profile` | 市区町村を 5 桁・6 桁のコードで、小地域を 9 桁・11 桁のコードで。人口と世帯数の推移 (`population_history`) を地域コードで |
 | `company` | `company_profile` | 法人・財務・出資の関係を法人番号で |
-| `company_page` | `company_profile` | 会社のページをキー (`JP-<法人番号>`・`US-<CIK>`) で、会社の一覧を名前の一部か証券コードの先頭で、上位 100 社の順位を国・指標・業種で |
+| `company_page` | `company_profile` | 会社のページをキー (`JP-<法人番号>`・`US-<CIK>`) で、会社の一覧を名前の一部か証券コードの先頭で、上位 100 社の順位を国・指標・業種で、地域に本社がある上場企業を都道府県か市区町村のコードで（売上高の大きい順に 100 社と全部の数） |
 | `us` | `us_filings` | 財務を CIK で |
 | `point` | `point_profile` | 用途地域・洪水・内水・高潮・津波・土砂災害を点で、液状化を 250m メッシュコードで。`coverage` は丸ごと |
 
