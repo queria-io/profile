@@ -1,8 +1,9 @@
-// 国土地理院の標高タイルの PNG (256 × 256、8 ビットの RGB) を標高 (m) に戻す。
-// 値 x = R·2^16 + G·2^8 + B。x < 2^23 なら 0.01x m、x = 2^23 はデータなし、x > 2^23 なら 0.01(x − 2^24) m
+// タイルの PNG (256 × 256、8 ビットの RGB) から 1 画素の色を読み、標高か、傾斜と比高に戻す
 
 export const TILE_SIZE = 256;
 const NO_DATA = 1 << 23;
+
+export type Rgb = readonly [number, number, number];
 
 const inflate = async (data: Uint8Array): Promise<Uint8Array> =>
   new Uint8Array(
@@ -37,8 +38,8 @@ const unfilter = (raw: Uint8Array, width: number, height: number, bpp: number): 
   return out;
 };
 
-/** 1 タイルの標高 (m)。北の行から順に並べ、データの無い画素は NaN */
-export const decodeTile = async (png: Uint8Array): Promise<Float64Array> => {
+/** 1 タイルの、左から x 番目・上から y 番目の画素の色 */
+export const pixelRgb = async (png: Uint8Array, x: number, y: number): Promise<Rgb> => {
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
   if (view.getUint32(0) !== 0x89504e47) throw new Error("not a PNG");
   const idat: Uint8Array[] = [];
@@ -59,8 +60,26 @@ export const decodeTile = async (png: Uint8Array): Promise<Float64Array> => {
   const joined = new Uint8Array(idat.reduce((s, d) => s + d.length, 0));
   idat.reduce((at, d) => (joined.set(d, at), at + d.length), 0);
   const rgb = unfilter(await inflate(joined), width, height, 3);
-  return Float64Array.from({ length: width * height }, (_, k) => {
-    const x = (rgb[3 * k] << 16) | (rgb[3 * k + 1] << 8) | rgb[3 * k + 2];
-    return x === NO_DATA ? NaN : (x < NO_DATA ? x : x - (1 << 24)) * 0.01;
-  });
+  const at = 3 * (y * width + x);
+  return [rgb[at], rgb[at + 1], rgb[at + 2]];
 };
+
+const round = (v: number, digits: number) => Number(v.toFixed(digits));
+
+/**
+ * 国土地理院の標高タイルの色を標高 (m) に戻す。データの無い画素は null。
+ * 値 x = R·2^16 + G·2^8 + B。x < 2^23 なら 0.01x m、x = 2^23 はデータなし、x > 2^23 なら 0.01(x − 2^24) m
+ */
+export const elevationOf = ([r, g, b]: Rgb) => {
+  const x = (r << 16) | (g << 8) | b;
+  return x === NO_DATA ? null : { elevation: round((x < NO_DATA ? x : x - (1 << 24)) * 0.01, 2) };
+};
+
+/**
+ * 地形タイル (queria-io/elevation の docs/spec.md の Terrain tiles, version 1) の色を、傾斜 (度) と比高 (m) に戻す。
+ * データの無い画素 (255, 0, 0) は null
+ */
+export const terrainOf = ([r, g, b]: Rgb) =>
+  r === 255
+    ? null
+    : { slope: r * 0.5, relative_height: round(((g << 8) + b - (1 << 15)) * 0.1, 1) };

@@ -653,6 +653,23 @@ export const openapi = {
               }),
             ],
           }),
+          terrain: item({
+            oneOf: [
+              { type: "null" },
+              object({
+                slope: {
+                  type: "number",
+                  description:
+                    "傾斜（度、0.5 度刻み）。点を含む約 10 m の画素と周り 8 画素の標高から計算した値",
+                },
+                relative_height: {
+                  type: "number",
+                  description:
+                    "比高（m）。点を含む画素の標高から、半径約 250 m の画素の標高の平均を引いた値。負なら周りより低い",
+                },
+              }),
+            ],
+          }),
           source: ref("Source"),
         },
         ["point", "use_district", "inundation", "elevation", "source"],
