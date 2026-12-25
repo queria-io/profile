@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [area, company, company_page, us, point]
+        name: [area, similar, company, company_page, us, point]
     steps:
       # 地点の索引は一時ファイルに 55GB ほど使う
       - if: matrix.name == 'point'
