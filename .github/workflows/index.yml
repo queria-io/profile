@@ -1,0 +1,48 @@
+name: Index
+
+# データセットが新しくなっていたら、API が読む索引 (index/) を作り直して stg の R2 に置く
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+  # 列や引き方を変えた PR では、マージで Worker が替わる前に新しい形の索引を置く。前の形の索引はそのまま残る
+  pull_request:
+    paths:
+      - index/**
+      - src/index-*.generated.ts
+      - .github/workflows/index.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: index
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # fork からの PR は secret を読めない
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [area, company, us, point]
+    steps:
+      # 地点の索引は一時ファイルに 55GB ほど使う
+      - if: matrix.name == 'point'
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node index/deploy.ts ${{ matrix.name }}
+        env:
+          INDEX_BUCKET: profile-index-stg
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

@@ -16,7 +16,7 @@
 | `POST /v1/points/batch` | 緯度・経度を 50 件まで、共通の `include` は任意 | 同じ形の配列 |
 
 - 返すのはデータセットの 1 行だけ。API は単位の換算だけを行う。指標を増やすときはデータセットに列を足す
-- 任意のテーブルを引く汎用の API は作らない。キーの順に並べ、行グループを小さく書いたテーブルしか Range で速く引けないため。自由な集計は MCP の query と CLI で行う
+- 任意のテーブルを引く汎用の API は作らない。索引を作った引き方でしか速く引けないため。自由な集計は MCP の query と CLI で行う
 - 住所や企業名からの引き当ては、ジオコーダーと法人名寄せの役目。プロファイル API は ID (地域コード・法人番号) と座標を受けるだけにし、名前や住所の検索は持たない
 - 座標から地域コードを出すのはジオコーダーの逆引き (`/v1/reverse`)、座標の周りの駅や施設を探すのは場所の検索 (places-search の `/v1/nearby`) の役目。`/v1/points` は点を含む区域・メッシュの行を返すだけにし、地域コード・周りの地点・半径での集計は返さない
 
@@ -127,9 +127,8 @@
 | `main.liquefaction` | 液状化の発生傾向 (250m メッシュ) | 1 次メッシュごとのファイル、250m メッシュコードの順 |
 | `main.coverage` | 区域のデータを収録している地域 | 1 ファイル (丸ごと読む) |
 
-- 土砂災害・液状化は指定したときだけ表を読む。浸水は洪水と指定した種類のファイルを読む。`hazard` で分けていないファイルは洪水のために読み、点を含むか判定する前に対象の種類に絞る。収録状況の `coverage` は用途地域にも使う
-- Worker は点の 3 次メッシュのコードを出し、そのメッシュのファイルの行グループだけを読んで、点が多角形に入るかを JS で判定する。区域をメッシュで切っておくと、1 行の多角形が小さくなり、点のメッシュの行だけを読めば済む
-- PMTiles にしないのは、tippecanoe の作成と R2 へのアップロードを Sync の外で行うことになり、FDL の `refs/heads/main` に従って読む先が切り替わらないため。Parquet なら他の表と同じく、Sync で main が進めば読む先も切り替わる
+- Worker はこの表を直接読まない。下の「データの読み方」の索引にしてから読む。索引では浸水を種類ごとの表に分け、指定されなかった種類・土砂災害・液状化は読まない。収録状況の `coverage` は用途地域にも使う
+- 多角形をメッシュで切っておくと、索引を作るときの 1 行が小さくなり、重い多角形を何度も切り直さずに済む
 - メッシュコードの式は `macros/mesh.sql` と `src/mesh.ts` で同じにする
 
 ## 法人の財務 (`/v1/companies/{id}/financials`)
@@ -153,7 +152,7 @@
 }
 ```
 
-- 元は国ごとの表。どちらも 1 書類 1 行で、`disclosed_at` (書類の公表日時) と `superseded_at` (同じ決算期の次の書類の公表日時) を持ち、ID の下 3 桁 (`shard`) ごとのファイルに分けてある
+- 元は国ごとの表。どちらも 1 書類 1 行で、`disclosed_at` (書類の公表日時) と `superseded_at` (同じ決算期の次の書類の公表日時) を持ち
   - JP: `company_profile.profile.financials` (`edinet.filings.company_financial_history` を法人番号で分けたもの)。時刻は EDINET の提出日時で、タイムゾーンの無い日本時間
   - US: `us_filings.filings.company_financial_history`。ID は CIK (表では 10 桁に 0 で埋めたもの。パスでは先頭の 0 を省ける)。時刻は SEC の受付日時で、UTC
 - 項目 (`values`) のキーは国によらず同じにし、その国の表に無い項目 (US の経常利益・BPS・従業員数など) は null。通貨は期ごとに `currency` (US は書類ごとに通貨が違う)
@@ -167,40 +166,32 @@
 
 ## データの読み方
 
-ジオコーダー・法人名寄せと同じく、DuckDB もカタログも使わず、Parquet を Range で読む。データセットは data.queria.io の `datasets/queria/<名前>/` を、data-gateway へのサービスバインディング (`GATEWAY`、entrypoint は `Internal`) で読む。この入口は同じ Cloudflare アカウントの Worker 用で、トークンなしで公開データを読める。R2 のバインディングでデータセットを読まない。
+データセットの表は、[SDB](https://github.com/queria-io/static-db-builder) で検索用の索引にして R2 の `profile-index/` に置き（バケットは本番が `queria-assets`、stg が `profile-index-stg`）、Worker は索引だけを読む (`src/search-index.ts`)。1 つの検索は R2 の読み取り 1 回で終わる。標高 (`queria/elevation`) と境界は地図のタイルで、タイルの位置から直接読めるので索引にしない。標高は data.queria.io の `datasets/queria/elevation/` を、data-gateway へのサービスバインディング (`GATEWAY`、entrypoint は `Internal`) で読む。この入口は同じ Cloudflare アカウントの Worker 用で、トークンなしで公開データを読める。
 
 Queria のほかの API の Worker は、この API を service binding (entrypoint は `Internal`) で呼ぶ。`Internal` は API キーを照合しない。呼んだ側が自分の入口でキーを照合して回数を数えているため。service binding は同じ Cloudflare アカウントの Worker からしか呼べない。
 
-- 読むファイルは、FDL のリポジトリの `refs/heads/main` が指すバージョンの `tables.json` から引く。読み方はジオコーダー・法人名寄せと同じく `@queria-io/fdl` に任せ、FDL の形が変わっても `@queria-io/fdl` を上げれば読めるようにする。毎月の Sync で main が進めば、デプロイなしで読む先が切り替わる。問い合わせには覚えているバージョンの一覧ですぐ答え、`refs/heads/main` は応答のあとに裏で読み直す (`@queria-io/fdl` の `openRef`)。読み直しに失敗したら前の一覧を使い続ける
-- データセット側で、テーブルをキーで分けて書き、行グループを小さくする。Worker は 1 件の問い合わせで、フッター 1 回と行グループ 1 つだけを読む
+| 索引 (`index/`) | 元のデータセット | 表と引き方 |
+| --- | --- | --- |
+| `area` | `area_profile` | 市区町村を 5 桁・6 桁のコードで、小地域を 9 桁・11 桁のコードで |
+| `company` | `company_profile` | 法人と財務を法人番号で |
+| `us` | `us_filings` | 財務を CIK で |
+| `point` | `point_profile` | 用途地域・洪水・内水・高潮・津波・土砂災害を点で、液状化を 250m メッシュコードで。`coverage` は丸ごと |
 
-| テーブル | ファイルの分け方 | 行グループ | 1 ファイルの行数 |
-| --- | --- | --- | --- |
-| `area_profile.profile.indicators_by_small_area` | 都道府県コード (`prefecture_code=08/`) | 1,024 行 | 約 4,700 |
-| `area_profile.profile.indicators_by_city` | 分けない | 既定 | 約 1,900 (丸ごと読む) |
-| `company_profile.profile.companies` | 法人番号の下 3 桁 (`shard=123/`) | 2,048 行 | 約 5,000 |
-| `company_profile.profile.financials` | 法人番号の下 3 桁 (`shard=123/`) | 2,048 行 | 数十 (丸ごと読む) |
-
-- 表はまるごと作り直す。削除ファイルと列の改名は `@queria-io/fdl` が読むので正しい行を返すが、削除ファイルがあると読む回数が増える
-- 実測 (法人名寄せの逆引き): R2 の Parquet で中央値 約 450 ms。速さはバッチと、Cache API に覚えたフッターの使い回しで出す。キャッシュは測ってから決める
+- コードで引く表は、キーの順に並べた 1 つのファイルにする (SDB の sstable)。どの範囲に何があるかの一覧はバージョンごとに 1 回だけ読んで isolate に覚え、2 回目からは行のある所だけを読む
+- 点で引く表は、多角形を約 1km の区画に切り、区画の番号で分けたファイルにする (SDB の `covers()`)。点の入る区画のファイルを 1 つ読めば、点を含む区域がすべて分かる
+- 索引をデータセットごとに分けるのは、更新の時期が違うため。応答の `source.version` は、索引の元にしたデータセットのバージョン
+- 索引には応答に使う列だけを入れる。列は `src/indicators.ts` と `src/columns.ts` から作るので、指標を足したら索引も作り直す。索引は DECIMAL を持てないので DOUBLE にする
+- 索引の更新は `.github/workflows/index.yml` が毎日行い、データセットが新しくなった分だけ作り直して切り替える。Worker のデプロイは要らない。Worker は 1 分ごとに今のバージョンを確かめ、確かめている間は覚えているバージョンで答える
+- 列や引き方を変えると索引の形 (`src/index-*.generated.ts` の `current`) が変わり、前の形を読む Worker は前の索引を読み続ける。新しい形の索引を先に置いてから Worker をデプロイする
 
 ## Worker
 
 - Cloudflare Workers の 1 本 (queria-profile) で、profile.queria.io で受ける。DuckDB もデータベースも使わない
 - `/v1/*` は API キーを照合してから処理する (`src/api`)。キーは `Authorization: Bearer` で受け (`key` のクエリは Origin を登録したブラウザ用のキーだけ)、照合と回数の上限は queria.io の照合の Worker (`queria-api-keys`) を service binding (`KEYS`) で呼んで決める。無料のキーは 1 分 300 回・1 日 5 万回、Pro のキーは 1 分 3,000 回。キーなしと無効なキーは 401、止めたキーと登録していない Origin は 403、上限を超えると 429 で、どれもデータを読む前に返す。`KEYS` が無いとき (セルフホスト・`pnpm dev`) は照合しない
-- 地点バッチは最初の有効な地点で `point_profile` と `elevation` の索引をそれぞれ 1 回だけ取得し、全地点で共有する。処理中に `main` が進んでも、各データセットの参照バージョンは変わらない。成功した各要素の `source.version` は共通の `point_profile` のバージョンを返す
-- バッチの上限は地域・法人が 100 件、地点が一律 50 件。多角形を同時に展開する量を抑えるため、地点は 2 件ずつ処理する。テストの各地点で Worker を起動し直し、最初の `findPoint` の `ReadLog.reads`（Parquet、境界・標高タイルの読み取り。目録と認証は除く）を測った。
-
-  | 地点 | 既定 | 全指定 |
-  | --- | --- | --- |
-  | つくば | 15 | 20 |
-  | 江東 | 16 | 27 |
-  | 鎌倉 | 15 | 24 |
-  | 福生 | 15 | 27 |
-
-  各地点を初回と同じ回数で見積もると、50 地点で既定は 750〜800 回、全指定は 1,000〜1,350 回になる。実際の回数は地域とキャッシュによって変わる。[Workers Paid の制限](https://developers.cloudflare.com/workers/platform/limits/) はサブリクエストが既定で 10,000 回、そのうち Cache API は 1,000 回。全指定で用途地域・浸水 4 種・土砂災害・液状化を各 1 ファイル開き、フッターが毎回未保存なら、照合と保存で 1 地点 14 回、100 地点で 1,400 回になる。50 地点なら 700 回で、収録状況や標高の一覧、複数ファイルに分かれた地域にも余裕を残せる。
+- 地点バッチは最初の有効な地点で `point_profile` の索引と `elevation` の一覧をそれぞれ 1 回だけ開き、全地点で共有する。処理中に新しいバージョンに切り替わっても、各データセットの参照バージョンは変わらない。成功した各要素の `source.version` は共通の `point_profile` のバージョンを返す
+- バッチの上限は地域・法人が 100 件、地点が一律 50 件。標高のタイルを同時に展開する量を抑えるため、地点は 2 件ずつ処理する。1 地点の読み取りは、索引・標高・境界の一覧を覚えたあとで、既定で 4〜5 回、全指定で 9 回ほど (用途地域・浸水の種類ごと・土砂災害・液状化が各 1 回と、標高・境界のタイル)。50 地点の全指定でも 450 回ほどで、[Workers Paid の制限](https://developers.cloudflare.com/workers/platform/limits/) の 10,000 回に収まる
 - CORS は全開 (`Access-Control-Allow-Origin: *`)。cookie を読まない
-- area_profile・company_profile は別のリポジトリに置く。列・並び・ファイルの分け方はデータセットの `dbt_project.yml` が決めるので、片方を変えるときはもう片方も直す。point_profile はこの API だけが読む索引なので、このリポジトリの直下に置く
+- area_profile・company_profile は別のリポジトリに置く。列の名前と型を変えるときは、この API の索引も作り直す。point_profile はこの API だけが読むので、このリポジトリの直下に置く
 
 ## 決めたこと
 

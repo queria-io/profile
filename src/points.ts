@@ -3,30 +3,21 @@
 import { sourceOf } from "./attribution";
 import { type Areas, resolveAreas } from "./boundary";
 import { elevationAt } from "./elevation";
-import { contains, type Geometry } from "./geometry";
-import { mesh3Code, mesh4Code } from "./mesh";
-import { findRows, type ReadLog, readAll } from "./parquet";
+import { mesh4Code } from "./mesh";
+import type { ReadLog } from "./parquet";
 import { EXTRA_HAZARDS } from "./point-options";
-import {
-  type DataEnv,
-  type FileRef,
-  filesOf,
-  type Index,
-  loadIndex,
-  partitionFiles,
-  storeAt,
-} from "./source";
+import { type IndexEnv, openPoint, type PointIndex } from "./search-index";
+import { type DataEnv, loadIndex, storeAt } from "./source";
 
-export type PointEnv = DataEnv & {
-  /** point_profile の置き場 (DATA_URL か DATA の下の FDL のリポジトリ「…/」) か目録 (「….json」)。src/source.ts */
-  POINT_PROFILE_SOURCE: string;
-  /** elevation (国土地理院の標高タイル) の置き場。POINT_PROFILE_SOURCE と同じ形 */
-  ELEVATION_SOURCE: string;
-  /** 境界タイルの置き場 (R2 の queria-assets)。geocoder の逆引きと同じファイル */
-  BOUNDARIES: R2Bucket;
-  /** boundaries/ に置いた境界タイルのファイル名 */
-  BOUNDARY_TILES_FILE: string;
-};
+export type PointEnv = DataEnv &
+  IndexEnv & {
+    /** elevation (国土地理院の標高タイル) の置き場 (「…/」) か目録 (「….json」)。src/source.ts */
+    ELEVATION_SOURCE: string;
+    /** 境界タイルの置き場 (R2 の queria-assets) */
+    ASSETS: R2Bucket;
+    /** ASSETS の boundaries/ に置いた境界タイルのファイル名。geocoder の逆引きと同じファイル */
+    BOUNDARY_TILES_FILE: string;
+  };
 
 type Row = Record<string, unknown>;
 
@@ -53,90 +44,24 @@ const text = (v: unknown): string | null => (v === null || v === undefined ? nul
 const num = (v: unknown): number | null =>
   v === null || v === undefined ? null : typeof v === "bigint" ? Number(v) : (v as number);
 
-/** 表 table のうち、1 次メッシュのファイルから、列 column が keys のどれかの行 */
-const rowsOf = async (
-  index: Index,
-  table: string,
-  column: string,
-  keys: readonly string[],
-  columns: string[],
-  log: ReadLog,
-  hazards?: readonly Hazard[],
-): Promise<Row[]> => {
-  const byFile = keys.reduce((m, key) => {
-    for (const ref of partitionFiles(index, `main.${table}`, "mesh1_code", key.slice(0, 4))) {
-      // 分割前のファイルは洪水を含む。分割済みなら必要な種類だけを開く。
-      if (
-        hazards &&
-        ref.key.includes("/hazard=") &&
-        !hazards.some((h) => ref.key.includes(`/hazard=${h}/`))
-      )
-        continue;
-      m.set(ref, [...(m.get(ref) ?? []), key]);
-    }
-    return m;
-  }, new Map<FileRef, string[]>());
-  const rows = await Promise.all(
-    [...byFile].map(([ref, ks]) =>
-      findRows<Row>(index, ref, column, ks, [...new Set([column, ...columns])], log),
-    ),
-  );
-  return rows.flat();
-};
-
-/** 点を含む行。区域の表はどれも 3 次メッシュで切り分けてあるので、点のメッシュの行だけを見る */
-const containing = async (
-  index: Index,
-  table: string,
-  columns: string[],
-  lng: number,
-  lat: number,
-  log: ReadLog,
-  hazards?: readonly Hazard[],
-): Promise<Row[]> =>
-  (
-    await rowsOf(
-      index,
-      table,
-      "mesh_code",
-      [mesh3Code(lng, lat)],
-      [...columns, "geometry"],
-      log,
-      hazards,
-    )
-  ).filter(
-    (r) =>
-      (!hazards || hazards.some((h) => h === r.hazard)) &&
-      contains(r.geometry as Geometry, lng, lat),
-  );
-
 /** 区域の層ごとの、収録している地域とその時点 (地域コード → as_of) */
 type Coverage = Map<string, Map<string, string | null>>;
 
-// 収録している地域の表は小さい (数千行) ので、丸ごと読んで最新のバージョンの分だけ覚える
-const coverages = new Map<string, Promise<Coverage>>();
+// 収録している地域の表は小さい (数千行) ので、丸ごと読んで、読み終えた最新のバージョンの分だけ覚える
+let known: { version: string; coverage: Coverage } | undefined;
 
 /** 同じ地域に 2 行あるとき (政令指定都市の区) は新しい方の時点 */
 const later = (a: string | null | undefined, b: string | null) =>
   a === undefined || a === null ? b : b === null || a >= b ? a : b;
 
-const coverageOf = (index: Index, log: ReadLog) => {
-  const ref = filesOf(index, "main.coverage")[0];
-  if (!ref) return Promise.resolve<Coverage>(new Map());
-  const hit = coverages.get(ref.key);
-  if (hit) return hit;
-  const loaded = readAll<Row>(index, ref, log).then((rows) =>
-    rows.reduce<Coverage>((m, r) => {
-      const areas = m.get(String(r.layer)) ?? new Map<string, string | null>();
-      const code = String(r.area_code);
-      return m.set(String(r.layer), areas.set(code, later(areas.get(code), text(r.as_of))));
-    }, new Map()),
-  );
-  // 読むのは main が指すバージョンだけなので、前のバージョンの分は捨てる
-  coverages.clear();
-  coverages.set(ref.key, loaded);
-  loaded.catch(() => coverages.delete(ref.key));
-  return loaded;
+export const coverageOf = async ({ db, version }: PointIndex): Promise<Coverage> => {
+  if (known?.version === version) return known.coverage;
+  const coverage = (await db.coverage.all()).reduce<Coverage>((m, { layer, area_code, as_of }) => {
+    const areas = m.get(layer) ?? new Map<string, string | null>();
+    return m.set(layer, areas.set(area_code, later(areas.get(area_code), as_of)));
+  }, new Map());
+  known = { version, coverage };
+  return coverage;
 };
 
 /** 区域の層ごとに、収録を市区町村で数えるか都道府県で数えるか */
@@ -180,9 +105,14 @@ const depthOf = (r: Row) => ({
 export type Depth = ReturnType<typeof depthOf>;
 export type Inundation = Depth & { rivers?: ({ river_name: string | null } & Depth)[] };
 
-/** 重なる区域から最も深いものを選ぶ。洪水は河川ごとの浸水深も深い順に返す */
-const inundationOf = (hazard: Hazard, rows: Row[]): Inundation | null => {
-  const sorted = rows.filter((r) => r.hazard === hazard).sort(deeper);
+/** 重なる区域を深い順に並べる。深さが同じ洪水は河川の名前の順 */
+const byDepth = (rows: Row[]) =>
+  [...rows].sort(
+    (a, b) => deeper(a, b) || (text(a.river_name) ?? "").localeCompare(text(b.river_name) ?? ""),
+  );
+
+/** 深い順の区域から最も深いものを選ぶ。洪水は河川ごとの浸水深も深い順に返す */
+const inundationOf = (hazard: Hazard, sorted: Row[]): Inundation | null => {
   if (sorted.length === 0) return null;
   if (hazard !== "flood") return depthOf(sorted[0]);
   // 河川ごとに最も深い 1 つ (sorted は深い順なので、最初に出た河川の行)
@@ -198,14 +128,35 @@ const inundationOf = (hazard: Hazard, rows: Row[]): Inundation | null => {
 export type PointProfile = Awaited<ReturnType<typeof findPoint>>;
 
 /** 最初の有効な地点で両方の索引の取得を開始し、同じリクエストの全地点で共有する。 */
-export const pointSources = (env: PointEnv) => {
-  const at = storeAt(env);
+export const pointSources = (env: PointEnv, log: ReadLog) => {
+  const index = openPoint(env, log);
   return {
-    index: loadIndex(at, env.POINT_PROFILE_SOURCE, env.waitUntil),
-    elevation: loadIndex(at, env.ELEVATION_SOURCE, env.waitUntil),
-    boundaries: env.BOUNDARIES,
+    index,
+    coverage: index.then(coverageOf),
+    elevation: loadIndex(storeAt(env), env.ELEVATION_SOURCE, env.waitUntil),
+    boundaries: env.ASSETS,
     boundaryKey: `boundaries/${env.BOUNDARY_TILES_FILE}`,
   };
+};
+
+/** 点を含む区域と、点のメッシュの行を引く。指定されなかった種類は読まない */
+const lookup = async (
+  { db }: PointIndex,
+  hazards: readonly Hazard[],
+  include: ReadonlySet<string>,
+  longitude: number,
+  latitude: number,
+) => {
+  const at = { longitude, latitude };
+  const [districts, zones, landslides, liquefaction] = await Promise.all([
+    db.use_district.at(at),
+    Promise.all(hazards.map(async (h) => [h, byDepth(await db[h].at(at))] as const)),
+    include.has("landslide") ? db.landslide.at(at) : undefined,
+    include.has("liquefaction")
+      ? db.liquefaction.byMesh(mesh4Code(longitude, latitude))
+      : undefined,
+  ]);
+  return { districts, zones: new Map(zones), landslides, liquefaction };
 };
 
 /** 1 地点の属性 */
@@ -217,51 +168,25 @@ export const findPoint = async (
   include: ReadonlySet<string>,
 ) => {
   const hazards: Hazard[] = ["flood", ...EXTRA_HAZARDS.filter((h) => include.has(h))];
-  const [index, areas, elevation] = await Promise.all([
+  const [{ version }, coverage, areas, elevation, found] = await Promise.all([
     sources.index,
+    sources.coverage,
     resolveAreas(sources.boundaries, sources.boundaryKey, lng, lat, log),
     sources.elevation.then((i) => elevationAt(i, lng, lat, log)),
+    sources.index.then((index) => lookup(index, hazards, include, lng, lat)),
   ]);
-  const [coverage, districts, zones, landslides, liquefaction] = await Promise.all([
-    coverageOf(index, log),
-    containing(
-      index,
-      "use_district",
-      ["use_district_code", "use_district", "floor_area_ratio", "building_coverage_ratio", "as_of"],
-      lng,
-      lat,
-      log,
-    ),
-    containing(
-      index,
-      "inundation",
-      ["hazard", "river_name", "depth_label", "depth_min_m", "depth_max_m", "as_of"],
-      lng,
-      lat,
-      log,
-      hazards,
-    ),
-    include.has("landslide")
-      ? containing(
-          index,
-          "landslide",
-          ["phenomenon", "zone_type", "is_designated", "zone_name", "as_of"],
-          lng,
-          lat,
-          log,
-        )
-      : undefined,
-    include.has("liquefaction")
-      ? rowsOf(
-          index,
-          "liquefaction",
-          "mesh_code",
-          [mesh4Code(lng, lat)],
-          ["landform", "liquefaction_level", "liquefaction_note"],
-          log,
-        )
-      : undefined,
-  ]);
+  const { zones, liquefaction } = found;
+  const districts = [...found.districts].sort(
+    (a, b) => (a.use_district_code ?? 0) - (b.use_district_code ?? 0),
+  );
+  const landslides =
+    found.landslides &&
+    [...found.landslides].sort(
+      (a, b) =>
+        a.phenomenon_code - b.phenomenon_code ||
+        a.zone_code - b.zone_code ||
+        (a.zone_name ?? "").localeCompare(b.zone_name ?? ""),
+    );
 
   // 用途地域は重ならない。境界の上の点などで 2 つ当たったときは並びの先頭 (コードの小さい方)
   const district = districts[0];
@@ -274,7 +199,6 @@ export const findPoint = async (
       : coverageAt(coverage, layer, areas)),
     source: SOURCES[layer],
   });
-  const deepest = (hazard: Hazard) => zones.filter((r) => r.hazard === hazard).sort(deeper)[0];
 
   return {
     point: { latitude: lat, longitude: lng },
@@ -291,7 +215,10 @@ export const findPoint = async (
       district?.as_of,
     ),
     inundation: Object.fromEntries(
-      hazards.map((h) => [h, item(h, inundationOf(h, zones), deepest(h)?.as_of)]),
+      hazards.map((h) => {
+        const sorted = zones.get(h) ?? [];
+        return [h, item(h, inundationOf(h, sorted), sorted[0]?.as_of)];
+      }),
     ),
     ...(landslides && {
       landslide: item(
@@ -330,6 +257,6 @@ export const findPoint = async (
       as_of: null,
       source: SOURCES.elevation,
     },
-    source: sourceOf("queria/point_profile", index.version),
+    source: sourceOf("queria/point_profile", version),
   };
 };

@@ -3,25 +3,22 @@
 // (disclosed_at) and the time a later report for the same period replaced it (superseded_at).
 // The API only picks rows; it computes no values (DESIGN.md)
 import { type Source, sourceOf } from "./attribution";
+import { ITEMS } from "./columns";
 import { plain, text } from "./indicators";
-import { findRows, type ReadLog } from "./parquet";
-import { type Index, partitionFiles } from "./source";
+import type { CompanyIndex, UsIndex } from "./search-index";
 
 type Row = Record<string, unknown>;
 
 /** How a country's companies are looked up and how its table names the columns */
 type CountryDef = {
-  /** The dataset and the table of the reports */
+  /** The dataset of the reports */
   dataset: "queria/company_profile" | "queria/us_filings";
-  table: string;
-  /** The ID the path takes, its column, and its form in the table */
+  /** The ID the path takes, and its form in the table */
   id: RegExp;
   idName: string;
   normalize: (id: string) => string;
-  idColumn: string;
   nameColumn: string;
   docColumn: string;
-  urlColumn: string;
   /** The time zone of dates in as_of and of the times returned */
   offsetMinutes: number;
   /** The table writes times without a zone, in the country's time (otherwise with one) */
@@ -35,14 +32,11 @@ export const COUNTRIES: Record<"JP" | "US", CountryDef> = {
   // corporate number (法人番号). EDINET times are Japan Standard Time, without a zone
   JP: {
     dataset: "queria/company_profile",
-    table: "profile.financials",
     id: /^\d{13}$/,
     idName: "a 13-digit corporate number",
     normalize: (id) => id,
-    idColumn: "legal_entity_number",
     nameColumn: "filer_name",
     docColumn: "document_id",
-    urlColumn: "source_url",
     offsetMinutes: 9 * 60,
     localTimes: true,
     currency: "JPY",
@@ -50,14 +44,11 @@ export const COUNTRIES: Record<"JP" | "US", CountryDef> = {
   // CIK, zero-padded to 10 digits in the table. Acceptance times are stored in UTC
   US: {
     dataset: "queria/us_filings",
-    table: "filings.company_financial_history",
     id: /^\d{1,10}$/,
     idName: "a CIK of up to 10 digits",
     normalize: (id) => id.padStart(10, "0"),
-    idColumn: "cik",
     nameColumn: "name",
     docColumn: "accession_number",
-    urlColumn: "source_url",
     offsetMinutes: 0,
     localTimes: false,
     currency: null,
@@ -67,53 +58,6 @@ export const COUNTRIES: Record<"JP" | "US", CountryDef> = {
 export type Country = keyof typeof COUNTRIES;
 
 export const isCountry = (s: string): s is Country => Object.hasOwn(COUNTRIES, s);
-
-/** The values of a period, as the dataset has them. An item a country's table lacks is null */
-export const ITEMS = [
-  "revenue",
-  "cost_of_sales",
-  "gross_profit",
-  "sga_expenses",
-  "operating_income",
-  "ordinary_income",
-  "profit_before_tax",
-  "net_income",
-  "total_assets",
-  "current_assets",
-  "total_liabilities",
-  "current_liabilities",
-  "net_assets",
-  "owners_equity",
-  "cash_and_equivalents",
-  "operating_cash_flow",
-  "investing_cash_flow",
-  "financing_cash_flow",
-  "capital_expenditure",
-  "depreciation",
-  "research_and_development_expenses",
-  "number_of_employees",
-  "total_issued_shares",
-  "basic_eps",
-  "bps",
-  "dividend_per_share",
-  "operating_margin",
-  "roe",
-  "roa",
-  "equity_ratio",
-  "revenue_growth",
-] as const;
-
-const COMMON = [
-  "fiscal_year",
-  "period_start",
-  "period_end",
-  "disclosed_at",
-  "superseded_at",
-  "is_amendment",
-  "accounting_standard",
-  "is_consolidated",
-  "currency",
-];
 
 export type Period = {
   fiscal_year: number | null;
@@ -194,11 +138,14 @@ const period = (row: Row, def: CountryDef): Period => ({
   is_consolidated: typeof row.is_consolidated === "boolean" ? row.is_consolidated : null,
   currency: def.currency ?? text(row.currency),
   values: Object.fromEntries(ITEMS.map((k) => [k, plain(row[k] ?? null)])) as Period["values"],
-  document: { id: text(row[def.docColumn]) ?? "", url: text(row[def.urlColumn]) },
+  document: { id: text(row[def.docColumn]) ?? "", url: text(row.source_url) },
 });
 
+/** By period, then by the time of the report, so that the order never depends on the index */
 const byPeriod = (a: Row, b: Row) =>
-  (text(a.period_end) ?? "").localeCompare(text(b.period_end) ?? "");
+  (text(a.period_end) ?? "").localeCompare(text(b.period_end) ?? "") || byDisclosure(a, b);
+
+const byDisclosure = (a: Row, b: Row) => Number(a.disclosed_at) - Number(b.disclosed_at);
 
 /** Checks id and as_of before reading. The normalized ID and the as_of time, or the problem */
 export const checkRequest = (
@@ -225,27 +172,20 @@ export const checkRequest = (
 
 /** The financials of a company known at t (or the latest), oldest period first */
 export const findFinancials = async (
-  index: Index,
+  { db, version }: CompanyIndex | UsIndex,
   id: string,
   country: Country,
   t: number | null,
-  log: ReadLog,
 ): Promise<Financials | Failure> => {
   const def = COUNTRIES[country];
-  const columns = [def.idColumn, def.nameColumn, def.docColumn, def.urlColumn, ...COMMON, ...ITEMS];
-  const files = partitionFiles(index, def.table, "shard", id.slice(-3));
-  const rows = (
-    await Promise.all(files.map((f) => findRows<Row>(index, f, def.idColumn, [id], columns, log)))
-  ).flat();
+  const rows: Row[] = await db.financials.byId(id);
   if (rows.length === 0) {
     return { error: { code: "not_found", message: "No financial statements for this company" } };
   }
   const known = rows.filter(knownAt(t, def)).sort(byPeriod);
   // The name on the last report made public by as_of, so a later change of name does not show
   // through. Before the first report, the name on the first one
-  const byTime = [...rows].sort(
-    (a, b) => (instant(a.disclosed_at, def) ?? 0) - (instant(b.disclosed_at, def) ?? 0),
-  );
+  const byTime = [...rows].sort(byDisclosure);
   const named =
     byTime.filter((r) => t === null || (instant(r.disclosed_at, def) ?? 0) <= t).at(-1) ??
     byTime[0];
@@ -253,6 +193,6 @@ export const findFinancials = async (
     company: { id, country, name: text(named[def.nameColumn]) ?? "" },
     as_of: t === null ? null : local(t, def.offsetMinutes),
     periods: known.map((r) => period(r, def)),
-    source: sourceOf(def.dataset, index.version),
+    source: sourceOf(def.dataset, version),
   };
 };

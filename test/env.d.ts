@@ -2,12 +2,9 @@
 declare namespace Cloudflare {
   interface Env {
     DATA: R2Bucket;
-    AREA_PROFILE_SOURCE: string;
-    COMPANY_PROFILE_SOURCE: string;
-    US_FILINGS_SOURCE: string;
-    POINT_PROFILE_SOURCE: string;
     ELEVATION_SOURCE: string;
-    BOUNDARIES: R2Bucket;
+    ASSETS: R2Bucket;
+    INDEX: R2Bucket;
     BOUNDARY_TILES_FILE: string;
   }
   interface GlobalProps {
@@ -16,7 +13,8 @@ declare namespace Cloudflare {
 }
 
 declare module "virtual:fixture" {
-  /** test/fixture/ の Parquet と目録。キーは test/fixture/ からの相対パス */
-  const files: Record<string, ArrayBuffer>;
-  export default files;
+  /** R2 の queria-assets に置く索引と境界タイル */
+  export const assets: Record<string, ArrayBuffer>;
+  /** DATA に置く標高のデータセット */
+  export const data: Record<string, ArrayBuffer>;
 }
