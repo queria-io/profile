@@ -1,12 +1,13 @@
 // 座標から、その地点の属性 (用途地域・浸水・土砂災害・液状化・標高・傾斜と比高) を引いて応答の形にする (DESIGN.md)。
 // 値は point_profile の、点を含む区域・メッシュの行をそのまま返し、ここでは計算しない。重なる浸水の区域から最も深いものを選ぶだけ
 import { sourceOf } from "./attribution";
-import { type Areas, resolveAreas } from "./boundary";
+import { type Areas, openBoundaries, resolveAreas } from "./boundary";
 import { elevationAt, terrainAt } from "./elevation";
 import { mesh4Code } from "./mesh";
 import type { ReadLog } from "./parquet";
 import { EXTRA_HAZARDS } from "./point-options";
 import { type IndexEnv, openPoint, type PointIndex } from "./search-index";
+import { shareReads } from "./share";
 import { type DataEnv, loadIndex, storeAt } from "./source";
 
 export type PointEnv = DataEnv &
@@ -176,15 +177,15 @@ const collapseOf = (rows: Row[]) => {
 
 export type PointProfile = Awaited<ReturnType<typeof findPoint>>;
 
-/** 最初の有効な地点で両方の索引の取得を開始し、同じリクエストの全地点で共有する。 */
+/** 最初の有効な地点で両方の索引の取得を開始し、同じリクエストの全地点で共有する。標高のタイルと境界の読み取りも共有する */
 export const pointSources = (env: PointEnv, log: ReadLog) => {
   const index = openPoint(env, log);
   return {
     index,
     coverage: index.then(coverageOf),
     elevation: loadIndex(storeAt(env), env.ELEVATION_SOURCE, env.waitUntil),
-    boundaries: env.ASSETS,
-    boundaryKey: `boundaries/${env.BOUNDARY_TILES_FILE}`,
+    shareTiles: shareReads<ArrayBuffer>(),
+    boundaries: openBoundaries(env.ASSETS, `boundaries/${env.BOUNDARY_TILES_FILE}`, log),
   };
 };
 
@@ -222,9 +223,11 @@ export const findPoint = async (
   const [{ version }, coverage, areas, elevation, terrain, found] = await Promise.all([
     sources.index,
     sources.coverage,
-    resolveAreas(sources.boundaries, sources.boundaryKey, lng, lat, log),
-    sources.elevation.then((i) => elevationAt(i, lng, lat, log)),
-    include.has("terrain") ? sources.elevation.then((i) => terrainAt(i, lng, lat, log)) : undefined,
+    resolveAreas(sources.boundaries, lng, lat),
+    sources.elevation.then((i) => elevationAt(i, lng, lat, log, sources.shareTiles)),
+    include.has("terrain")
+      ? sources.elevation.then((i) => terrainAt(i, lng, lat, log, sources.shareTiles))
+      : undefined,
     sources.index.then((index) => lookup(index, hazards, include, lng, lat)),
   ]);
   const { zones, durations, collapses, liquefaction } = found;

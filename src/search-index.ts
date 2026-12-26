@@ -15,6 +15,7 @@ import { search as point } from "./index-point.generated";
 import { search as similar } from "./index-similar.generated";
 import { search as us } from "./index-us.generated";
 import type { ReadLog } from "./parquet";
+import { shareReads } from "./share";
 
 export type IndexEnv = {
   /** 索引の置き場 (R2、cloudflare.config.ts) */
@@ -26,19 +27,29 @@ export type IndexEnv = {
 /** 覚えている manifest を読み直すまでの時間 */
 const REFRESH_MS = 60_000;
 
-const transport = (bucket: R2Bucket, root: string, log: ReadLog) =>
-  ({
-    files: async (path) => (await bucket.get(root + path))?.arrayBuffer() ?? null,
-    range: async (path, offset, length) => {
-      const object = await bucket.get(root + path, { range: { offset, length } });
-      if (!object) throw new Error(`not found: ${root}${path}`);
-      return object.arrayBuffer();
-    },
-    onRead: (_path, bytes) => {
-      log.reads += 1;
-      log.bytes += bytes;
-    },
-  }) satisfies Transport;
+const transport = (bucket: R2Bucket, root: string, log: ReadLog) => {
+  const count = async (object: R2ObjectBody) => {
+    const data = await object.arrayBuffer();
+    log.reads += 1;
+    log.bytes += data.byteLength;
+    return data;
+  };
+  const files = shareReads<ArrayBuffer | null>();
+  const ranges = shareReads<ArrayBuffer>();
+  return {
+    files: (path) =>
+      files(path, async () => {
+        const object = await bucket.get(root + path);
+        return object && count(object);
+      }),
+    range: (path, offset, length) =>
+      ranges(`${path}:${offset}-${length}`, async () => {
+        const object = await bucket.get(root + path, { range: { offset, length } });
+        if (!object) throw new Error(`not found: ${root}${path}`);
+        return count(object);
+      }),
+  } satisfies Transport;
+};
 
 /**
  * 索引を開く関数を作る。manifest は覚えているものですぐ答え、古ければ waitUntil で裏で読み直す。
