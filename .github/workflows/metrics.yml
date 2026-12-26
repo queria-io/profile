@@ -1,0 +1,51 @@
+name: Metrics
+
+# データセットの説明ファイルに書いた数字 (metrics と annotations.queria.metrics) の値を計算し、
+# 索引 (index/metrics) にして R2 (profile-index の metrics/) に置く。手動で実行する
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: metrics
+  cancel-in-progress: false
+
+env:
+  # 数字の定義を読むデータセットのリポジトリ
+  REPOSITORIES: dataset-e-stat dataset-edinet dataset-area-profile
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v6
+      - run: pnpm install --frozen-lockfile
+      - name: Read the definitions
+        run: |
+          for name in dataset-shared $REPOSITORIES; do
+            git clone --depth 1 "https://github.com/queria-io/$name.git" "$RUNNER_TEMP/$name"
+          done
+      - name: Compute the values
+        run: |
+          cd "$RUNNER_TEMP"
+          uv run --no-project --with pyyaml --with duckdb python dataset-shared/scripts/metric_values.py \
+            write "$RUNNER_TEMP/metrics" $REPOSITORIES
+      - name: Deploy the index
+        working-directory: index/metrics
+        run: |
+          ../../node_modules/.bin/sdb deploy
+          ../../node_modules/.bin/sdb versions prune --keep 2
+        env:
+          METRICS_DIR: ${{ runner.temp }}/metrics
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
