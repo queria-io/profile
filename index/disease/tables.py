@@ -311,6 +311,12 @@ ROWS = """
             from ssds join diseases on item_code in (ssds_outpatients, ssds_inpatients) group by all
         ) group by all
     ),
+    -- 推移と同じ公表値があれば、足した概数でなくその値を使う
+    per_day as (
+        select t.disease_id, coalesce(patient_years[-1].inpatients, inpatients_per_day) as inpatients,
+            coalesce(patient_years[-1].outpatients, outpatients_per_day) as outpatients
+        from totals t left join patient_years p on p.disease_id = t.disease_id and patient_years[-1].year = t.year
+    ),
     death_years as (
         select disease_id, list({year: year, deaths: deaths::int} order by year) as deaths, max(year) as death_year,
             arg_max(deaths_male, year)::int as deaths_male, arg_max(deaths_female, year)::int as deaths_female
@@ -365,12 +371,12 @@ ROWS = """
         from world group by all
     )
     select disease_id || '/JP' as page_key, d.position, disease_id, 'JP' as country, name_ja, name_en, other_names, icd10,
-        t.year as patient_year, total_patients::int as total_patients, patients_per_day::int as patients_per_day,
-        inpatients_per_day::int as inpatients_per_day, outpatients_per_day::int as outpatients_per_day, patient_years,
+        t.year as patient_year, total_patients::int as total_patients, (inpatients + outpatients)::int as patients_per_day,
+        inpatients::int as inpatients_per_day, outpatients::int as outpatients_per_day, patient_years,
         kinds, death_year, deaths, deaths_male, deaths_female, measures, checkup_ages,
         g.year as drug_year, g.quantity::double as drug_quantity, g.categories as drug_categories, ingredient_count, ingredients,
         a.drug_ages, world_year, countries
-    from diseases d join totals t using (disease_id)
+    from diseases d join totals t using (disease_id) join per_day using (disease_id)
     left join patient_years using (disease_id) left join kind_rows using (disease_id) left join death_years using (disease_id)
     left join measure_rows using (disease_id) left join checkup_rows using (disease_id)
     left join drug_totals g using (disease_id) left join ingredient_rows using (disease_id)
