@@ -141,17 +141,17 @@ ID を渡すと、そのエンティティ (地域・会社・野菜) の数字�
 町丁目を 1 つ渡すと、指標の組が近い町丁目を全国から近い順に返す。出店先や移住先の候補を「この町に似た町」から探す用途を想定する。
 
 ```
-GET /v1/areas/13212001001/similar?limit=5
-GET /v1/areas/13212001001/similar?by=shops
+GET /v1/areas/13101008002/similar?limit=5
+GET /v1/areas/13101008002/similar?by=shops
 ```
 
 ```json
 {
-  "area": { "code": "13212001001", "level": "small_area", "name": "日野市多摩平一丁目", "local_government_code": null, "prefecture_code": "13", "parent_code": "13212" },
+  "area": { "code": "13101008002", "level": "small_area", "name": "千代田区平河町二丁目", "local_government_code": null, "prefecture_code": "13", "parent_code": "13101" },
   "results": [
     {
-      "area": { "code": "27226012001", "level": "small_area", "name": "藤井寺市岡一丁目", "local_government_code": null, "prefecture_code": "27", "parent_code": "27226" },
-      "distance": 0.566
+      "area": { "code": "282060320", "level": "small_area", "name": "芦屋市公光町", "local_government_code": null, "prefecture_code": "28", "parent_code": "28206" },
+      "distance": 0.746
     }
   ],
   "source": { "dataset": "queria/area_profile", "version": "01a1c830-…", "attribution": "…" }
