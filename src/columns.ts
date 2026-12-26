@@ -87,3 +87,27 @@ export const ITEMS = [
   "equity_ratio",
   "revenue_growth",
 ] as const;
+
+/** profile.small_area_features の features の並び (area_profile の表の説明と同じ) */
+const FEATURES = [
+  "population_density",
+  "under_15_share",
+  "aged_65_over_share",
+  "aged_75_over_share",
+  "household_size",
+  "food_per_1000",
+  "grocery_per_1000",
+  "shopping_per_1000",
+  "medical_per_1000",
+  "education_per_1000",
+  "nearest_station_distance",
+] as const;
+
+const positions = (...names: (typeof FEATURES)[number][]) => names.map((n) => FEATURES.indexOf(n));
+
+/** 似た町丁目の切り口 (/v1/areas/{code}/similar の by) ごとに、比べる指標の features の中の位置 */
+export const SIMILAR_BY = {
+  people: positions("under_15_share", "aged_65_over_share", "aged_75_over_share", "household_size"),
+  shops: positions("population_density", "food_per_1000", "grocery_per_1000", "shopping_per_1000"),
+  access: positions("population_density", "education_per_1000", "nearest_station_distance"),
+};

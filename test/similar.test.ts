@@ -2,9 +2,9 @@ import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 const BASE = "https://profile.test/v1/areas";
-// 千代田区平河町二丁目 (11 digits) and つくば市片田 (9 digits, no vector in the fixture)
+// 千代田区平河町二丁目 (11 digits) and 千代田区日比谷公園 (9 digits, no vector in the fixture)
 const HIRAKAWACHO = "13101008002";
-const KATATA = "082200050";
+const HIBIYA_PARK = "131010130";
 
 type AreaRef = { code: string; level: string; name: string; parent_code: string | null };
 type Body = {
@@ -50,9 +50,25 @@ describe("similar areas", () => {
     expect(back.results.find((r) => r.area.code === HIRAKAWACHO)?.distance).toBe(first.distance);
   });
 
+  it("compares only the indicators of the aspect given in by", async () => {
+    const all = await body(HIRAKAWACHO);
+    const aspects = await Promise.all(
+      ["people", "shops", "access"].map((by) => body(HIRAKAWACHO, `?by=${by}`)),
+    );
+    const codes = (b: Body) => b.results.map((r) => r.area.code).join();
+    expect(new Set([all, ...aspects].map(codes)).size).toBe(4);
+    for (const b of aspects) {
+      expect(b.area).toEqual(all.area);
+      expect(b.results).toHaveLength(10);
+      expect(b.results.map((r) => r.area.code)).not.toContain(HIRAKAWACHO);
+      // A part of the indicators is never farther than all of them
+      expect(b.results[0].distance).toBeLessThanOrEqual(all.results[0].distance);
+    }
+  });
+
   it("returns no results for a town that has no vector", async () => {
-    const b = await body(KATATA);
-    expect(b.area).toMatchObject({ code: KATATA, name: "つくば市片田" });
+    const b = await body(HIBIYA_PARK);
+    expect(b.area).toMatchObject({ code: HIBIYA_PARK, name: "千代田区日比谷公園" });
     expect(b.results).toEqual([]);
   });
 
@@ -68,6 +84,9 @@ describe("similar areas", () => {
       [HIRAKAWACHO, "?limit=21"],
       [HIRAKAWACHO, "?limit=x"],
       [HIRAKAWACHO, "?weights=1"],
+      [HIRAKAWACHO, "?by=shop"],
+      [HIRAKAWACHO, "?by="],
+      [HIRAKAWACHO, "?by=toString"],
     ]) {
       expect((await get(code, query)).status).toBe(400);
     }
