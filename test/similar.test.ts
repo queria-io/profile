@@ -50,6 +50,22 @@ describe("similar areas", () => {
     expect(back.results.find((r) => r.area.code === HIRAKAWACHO)?.distance).toBe(first.distance);
   });
 
+  it("compares only the indicators of the aspect given in by", async () => {
+    const all = await body(HIRAKAWACHO);
+    const aspects = await Promise.all(
+      ["people", "shops", "access"].map((by) => body(HIRAKAWACHO, `?by=${by}`)),
+    );
+    const codes = (b: Body) => b.results.map((r) => r.area.code).join();
+    expect(new Set([all, ...aspects].map(codes)).size).toBe(4);
+    for (const b of aspects) {
+      expect(b.area).toEqual(all.area);
+      expect(b.results).toHaveLength(10);
+      expect(b.results.map((r) => r.area.code)).not.toContain(HIRAKAWACHO);
+      // A part of the indicators is never farther than all of them
+      expect(b.results[0].distance).toBeLessThanOrEqual(all.results[0].distance);
+    }
+  });
+
   it("returns no results for a town that has no vector", async () => {
     const b = await body(KATATA);
     expect(b.area).toMatchObject({ code: KATATA, name: "つくば市片田" });
@@ -68,6 +84,9 @@ describe("similar areas", () => {
       [HIRAKAWACHO, "?limit=21"],
       [HIRAKAWACHO, "?limit=x"],
       [HIRAKAWACHO, "?weights=1"],
+      [HIRAKAWACHO, "?by=shop"],
+      [HIRAKAWACHO, "?by="],
+      [HIRAKAWACHO, "?by=toString"],
     ]) {
       expect((await get(code, query)).status).toBe(400);
     }
