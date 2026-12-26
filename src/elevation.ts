@@ -72,6 +72,9 @@ const readerOf =
   ): Promise<{ value: T | null; covered: boolean }> => {
     const { x, y } = pixelOf(lng, lat);
     const [tx, ty] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
+    // メルカトルの範囲の外 (南北の端) と経度 180 度の点には、タイルが無い
+    const inGrid = [tx, ty].every((t) => t >= 0 && t < 2 ** ZOOM);
+    if (!inGrid) return { value: null, covered: false };
     const id = zxyToTileId(ZOOM, tx, ty);
     const part = (await partsOf(index, log)).find(
       (p) => p.archive === archive && id >= p.first && id <= p.last,

@@ -22,6 +22,22 @@ type Profile = {
   source: { dataset: string; version: string; attribution: string };
 };
 
+describe("同じパラメータの繰り返し", () => {
+  it.each([
+    ["include", "/crops/cabbages/jp?include=seasons&include=cities"],
+    ["relation", "/companies/1180301018771/relations?relation=subsidiary&relation=affiliate"],
+    ["as_of", "/companies/1180301018771/financials?as_of=2025-06-30&as_of=2020-01-01"],
+    ["limit", "/areas/13101008002/similar?limit=5&limit=10"],
+    ["latitude", "/points?latitude=36&latitude=35&longitude=140"],
+  ])("%s を 2 回渡すと 400", async (name, path) => {
+    const response = await get(path);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: { code: "invalid_request", message: `Pass ${name} only once` },
+    });
+  });
+});
+
 describe("未定義のパラメータ", () => {
   it.each([
     "/areas/08220",
@@ -219,4 +235,14 @@ describe("法人", () => {
 
 it("知らないパスは 404", async () => {
   expect((await get("/unknown/1")).status).toBe(404);
+});
+
+it.each([
+  ["GET", "/areas/batch", "POST"],
+  ["GET", "/points/batch", "POST"],
+  ["POST", "/points", "GET"],
+])("%s %s は 405 で、使える方法を Allow に書く", async (method, path, allow) => {
+  const response = await exports.default.fetch(`https://profile.test/v1${path}`, { method });
+  expect(response.status).toBe(405);
+  expect(response.headers.get("Allow")).toBe(allow);
 });

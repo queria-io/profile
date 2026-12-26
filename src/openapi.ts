@@ -44,7 +44,7 @@ const inputObject = (properties: Record<string, object>, required?: string[]) =>
 
 const ERRORS = {
   400: error(
-    "入力が不正 (code: invalid_request)。未定義のクエリパラメータや JSON のキー（入れ子を含む）がある場合も、該当する名前を message に返します。",
+    "入力が不正 (code: invalid_request)。未定義のクエリパラメータや JSON のキー（入れ子を含む）がある場合も、該当する名前を message に返します。同じクエリパラメータを 2 回以上渡した場合も同じです。",
   ),
   401: error("API キーが正しくない (code: invalid_key)"),
   403: error(
