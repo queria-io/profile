@@ -2,16 +2,12 @@
 import { env } from "cloudflare:workers";
 import { beforeAll } from "vitest";
 
-import { assets, data } from "virtual:fixture";
+import { boundaries, data, index } from "virtual:fixture";
 
 beforeAll(async () => {
   await Promise.all([
-    ...Object.entries(assets).map(([key, body]) =>
-      env.ASSETS.put(
-        key === "boundaries.pmtiles" ? `boundaries/${env.BOUNDARY_TILES_FILE}` : key,
-        body,
-      ),
-    ),
+    env.ASSETS.put(`boundaries/${env.BOUNDARY_TILES_FILE}`, boundaries),
+    ...Object.entries(index).map(([key, body]) => env.INDEX.put(key, body)),
     ...Object.entries(data).map(([key, body]) => env.DATA.put(key, body)),
   ]);
 });

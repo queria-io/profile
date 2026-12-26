@@ -1,8 +1,5 @@
-// データセットから索引にする列のうち、指標 (src/indicators.ts) でないものと、索引の置き場。
+// データセットから索引にする列のうち、指標 (src/indicators.ts) でないもの。
 // 索引の設定 (index/) と Worker の両方が使う
-
-/** バケットの中の索引の置き場。下に索引の名前 (area・company・us・point) のフォルダーがある */
-export const INDEX_ROOT = "profile-index/";
 
 export const CITY_KEYS = [
   "city_code",
@@ -28,6 +25,20 @@ export const COMPANY_KEYS = [
   "local_government_code",
   "city_and_county",
   "assignment_date",
+];
+
+/** Columns of a relation between two companies, besides the two companies themselves */
+export const RELATION_KEYS = [
+  "relation",
+  "category",
+  "voting_rights_ratio",
+  "shareholding_ratio",
+  "ratio",
+  "is_trust_account",
+  "match_method",
+  "period_end",
+  "holder_document_id",
+  "investee_document_id",
 ];
 
 /** Columns of the reports that both countries have */

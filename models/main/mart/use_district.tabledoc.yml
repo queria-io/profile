@@ -1,5 +1,7 @@
 $schema: https://tabledoc.queria.io/schemas/table/v1.json
-title: 用途地域（メッシュ別）
+title:
+  ja: 用途地域（メッシュ別）
+  en: Zoning districts by grid square
 description: |-
   用途地域の多角形を 3 次メッシュで切り分けた表です。元は reinfolib の urban_planning.use_districts（令和7年度の都市計画決定GISデータ）です。
 

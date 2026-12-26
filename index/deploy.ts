@@ -1,5 +1,6 @@
-// 索引を作り直して R2 に置く: node index/deploy.ts <area|company|us|point>
-// 使っている索引がデータセットの最新のバージョンなら何もしない
+// 索引を作り直して R2 に置く: node index/deploy.ts <area|similar|company|company_page|company_data|crop|crop_world|fishery_forestry|policy|facility_page|us|point>
+// 使っている索引がデータセットの最新のバージョンなら何もしない。
+// tables.py があるもの (company_data・crop・fishery_forestry・policy・facility_page) は多くの表から作るので、毎回作り直す (元の表は TABLES_DIR にある)
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
@@ -9,23 +10,36 @@ import { host } from "./shared.ts";
 
 const DATASETS = {
   area: "area_profile",
+  similar: "area_profile",
   company: "company_profile",
+  company_page: "company_profile",
+  crop_world: "fao",
   us: "us_filings",
   point: "point_profile",
 };
 
+const FROM_TABLES = ["company_data", "crop", "fishery_forestry", "policy", "facility_page"];
+
 const isIndex = (name: string): name is keyof typeof DATASETS => Object.hasOwn(DATASETS, name);
 
 const name = process.argv[2] ?? "";
-if (!isIndex(name))
-  throw new Error(`Usage: node index/deploy.ts ${Object.keys(DATASETS).join("|")}`);
+if (!isIndex(name) && !FROM_TABLES.includes(name))
+  throw new Error(
+    `Usage: node index/deploy.ts ${[...Object.keys(DATASETS), ...FROM_TABLES].join("|")}`,
+  );
 
 const { search } = await import(`../src/index-${name}.generated.ts`);
 
-const [latest, current] = await Promise.all([
-  open(httpStore(`https://data.queria.io/datasets/queria/${DATASETS[name]}/`)),
-  host(name).storage?.().read(`current/${search.destination.pin.current}.json`),
-]);
+const isUpToDate = async (dataset: string) => {
+  const [latest, current] = await Promise.all([
+    open(httpStore(`https://data.queria.io/datasets/queria/${dataset}/`)),
+    host(name).storage?.().read(`current/${search.destination.pin.current}.json`),
+  ]);
+  return (
+    !!current &&
+    JSON.parse(new TextDecoder().decode(current.data)).versions[0].sourceVersion === latest.commit
+  );
+};
 
 const sdb = (...args: string[]) =>
   execFileSync(join(import.meta.dirname, "../node_modules/.bin/sdb"), args, {
@@ -33,10 +47,7 @@ const sdb = (...args: string[]) =>
     stdio: "inherit",
   });
 
-if (
-  current &&
-  JSON.parse(new TextDecoder().decode(current.data)).versions[0].version === latest.commit
-) {
+if (isIndex(name) && (await isUpToDate(DATASETS[name]))) {
   console.log(`${name} is up to date`);
 } else {
   sdb("deploy");

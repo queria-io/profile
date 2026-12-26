@@ -19,8 +19,8 @@ const sources = {
 
 // 境界タイル (boundaries/)。geocoder の逆引きと同じファイルを読む (src/boundary.ts)
 const ASSETS = bindings.r2({ name: "queria-assets" });
-// 索引 (profile-index/、src/search-index.ts) を stg で確かめるバケット。.github/workflows/index.yml が置く
-const INDEX_STG = bindings.r2({ name: "profile-index-stg" });
+// 索引 (src/search-index.ts) のバケット。.github/workflows/index.yml が置く。本番と stg は同じバケットを読む
+const INDEX = bindings.r2({ name: "profile-index" });
 
 // データセットは data.queria.io を名前で、data-gateway へのサービスバインディングで読む。entrypoint の Internal は
 // Queria の API の Worker 用の入口で、トークンなしで公開データを読める。最新のバージョンを読む (src/source.ts)
@@ -29,7 +29,7 @@ const GATEWAY = bindings.worker({ worker: "queria-data-gateway", exportName: "In
 export default defineConfig(({ mode }) => {
   switch (mode) {
     // キーの照合は queria-api-keys-stg。
-    // 索引は stg のバケットから、ほかのデータは本番と同じものを読む。workers.dev と preview URL は出さない (入口は stg のドメインだけ)
+    // 索引もほかのデータも本番と同じものを読む。workers.dev と preview URL は出さない (入口は stg のドメインだけ)
     case "stg":
       return {
         accountId,
@@ -44,14 +44,14 @@ export default defineConfig(({ mode }) => {
           env: {
             ...sources,
             ASSETS,
-            INDEX: INDEX_STG,
+            INDEX,
             GATEWAY,
             KEYS: bindings.worker({ worker: "queria-api-keys-stg" }),
           },
         },
       };
     // pnpm self-host で自分の Cloudflare アカウントにデプロイし、pnpm dev で手元で動かす。
-    // 標高のデータセットは data.queria.io を、索引と境界タイルは assets.queria.io を、どちらも公開の URL から HTTP の Range で読む。
+    // 標高のデータセットは data.queria.io を、索引は profile-index.queria.io を、境界タイルは assets.queria.io を、どれも公開の URL から HTTP の Range で読む。
     // data.queria.io の上限は IP ごとに 1 分 300 回のファイルの読み。secret の QUERIA_TOKEN に Queria の API トークンを
     // 入れると、トークンごとに 1 分 3,000 回になる。API キーの照合 (KEYS) は置かない
     case "development":
@@ -62,7 +62,11 @@ export default defineConfig(({ mode }) => {
           compatibilityDate,
           entrypoint,
           workersDev: true,
-          env: { ...sources, ASSETS_URL: bindings.text("https://assets.queria.io/") },
+          env: {
+            ...sources,
+            ASSETS_URL: bindings.text("https://assets.queria.io/"),
+            INDEX_URL: bindings.text("https://profile-index.queria.io/"),
+          },
         },
       };
     case undefined:
@@ -82,7 +86,7 @@ export default defineConfig(({ mode }) => {
           env: {
             ...sources,
             ASSETS,
-            INDEX: ASSETS,
+            INDEX,
             GATEWAY,
             // API キーの照合と回数の上限 (src/api)。queria.io の queria-api-keys
             KEYS: bindings.worker({ worker: "queria-api-keys" }),

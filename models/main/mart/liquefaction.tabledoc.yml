@@ -1,5 +1,7 @@
 $schema: https://tabledoc.queria.io/schemas/table/v1.json
-title: 液状化の発生傾向（250m メッシュ）
+title:
+  ja: 液状化の発生傾向（250m メッシュ）
+  en: Liquefaction susceptibility (250 m grid)
 description: |-
   地形区分に基づく液状化の発生傾向を、250m メッシュのコードの順に並べた表です。元は reinfolib の disaster.liquefaction_tendency_by_mesh_250m です。
 

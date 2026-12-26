@@ -1,7 +1,10 @@
 // 仕様書 (/openapi.json) と、それを人が読める形で出すページ (/docs)。応答の形を変えたら、ここも同じ PR で直す
 // (test/openapi.test.ts が、経路と仕様書のパスがそろっていることを確かめる)。指標の名前は src/indicators.ts から作る
 import { ITEMS } from "./columns";
+import { CROP_COUNTRIES, CROP_IDS, CROP_INCLUDE } from "./crops";
 import { COUNTRIES } from "./financials";
+import { DEFAULT_LIMIT, MAX_LIMIT, RELATIONS, ROLES } from "./relations";
+import * as similar from "./similar";
 import { MAX_POINT_BATCH, POINT_GROUPS } from "./point-options";
 import { CITY, COMPANY, type Indicator, SMALL } from "./indicators";
 
@@ -234,13 +237,22 @@ const flood = object({
   rivers: { type: "array", items: object({ river_name: nullable("string"), ...depthFields }) },
 });
 
-export const openapi = {
+const areaRef = object({
+  code: { type: "string" },
+  level: { type: "string", enum: ["city", "ward", "town_village", "small_area"] },
+  name: { type: "string" },
+  local_government_code: nullable("string"),
+  prefecture_code: { type: "string" },
+  parent_code: nullable("string"),
+});
+
+const spec = {
   openapi: "3.1.0",
   info: {
     title: "Queria Profile API",
     version: API_VERSION,
     description:
-      "地域コードか法人番号を渡すと、その地域・法人のよく使う指標を返します。座標を渡すと、既定で用途地域・洪水・標高を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。API キーを Authorization: Bearer で渡してください (key のクエリは Origin を登録したブラウザ用のキーだけ)。キーは queria.io の設定 (https://queria.io/settings/developer-keys) でログインして発行します。無料のキーで結果を公開するときは source.attribution を一緒に表示してください。地点の属性の区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。",
+      "ID を渡すと、そのエンティティ (地域・会社・野菜) の数字とつながりを返す API です。地域コードなら人口や事業所などの指標と似た町丁目、法人番号なら指標・財務・出資の関係、野菜の ID なら収穫量・物価・輸入量と産地を返します。座標を渡すと、既定で用途地域・洪水・標高を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。API キーを Authorization: Bearer で渡してください (key のクエリは Origin を登録したブラウザ用のキーだけ)。キーは queria.io の設定 (https://queria.io/settings/developer-keys) でログインして発行します。無料のキーで結果を公開するときは source.attribution を一緒に表示してください。地点の属性の区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。",
   },
   servers: [{ url: "https://profile.queria.io" }],
   paths: {
@@ -306,6 +318,116 @@ export const openapi = {
         responses: {
           200: json(ref("Financials"), "決算期の古い順の財務"),
           404: error("その会社の財務が無い (code: not_found)"),
+          ...ERRORS,
+        },
+      },
+    },
+    "/v1/companies/{legal_entity_number}/relations": {
+      get: {
+        summary: "法人の出資の関係 (親会社・子会社・関連会社・大株主)",
+        description:
+          "その法人に出資している会社と、その法人が出資している会社を返します。有価証券報告書の「大株主の状況」と「関係会社の状況」の最新の年度から作った company_profile.profile.company_relations の行のままです。同じ 2 社の関係は 1 行にまとまっています。返すのは 1 段だけで、2 段先は返ってきた法人番号で呼び直します。相手の法人番号は書類に書かれた名前を商号と照合して付けたもので、付かない相手 (外国の子会社など) は id が null です。日本の法人だけです",
+        parameters: [
+          pathParam("legal_entity_number", "法人番号 (13 桁)"),
+          {
+            name: "role",
+            in: "query",
+            required: false,
+            description:
+              "相手の会社の立場。holder は相手がこの法人に出資している、investee はこの法人が相手に出資している。省くと両方",
+            schema: { type: "string", enum: ROLES },
+          },
+          {
+            name: "relation",
+            in: "query",
+            required: false,
+            description:
+              "関係の種類をカンマで区切る。subsidiary は親会社と子会社、affiliate は持分法適用会社とその他の関係会社、shareholder は大株主の一覧にだけ出てくる相手。省くとすべて",
+            schema: { type: "string" },
+            example: "subsidiary,affiliate",
+          },
+          {
+            name: "min_ratio",
+            in: "query",
+            required: false,
+            description: "ratio がこの値以上の行だけを返す (0〜1)。ratio が null の行は返さない",
+            schema: { type: "number", minimum: 0, maximum: 1 },
+          },
+          {
+            name: "include_trust_accounts",
+            in: "query",
+            required: false,
+            description:
+              "true で信託口の行も返す。信託口は信託銀行が名義人の株式で、実際の出資者ではない",
+            schema: { type: "boolean", default: false },
+          },
+          {
+            name: "limit",
+            in: "query",
+            required: false,
+            description: "返す行数。絞り込んだ後の行数は total に入る",
+            schema: { type: "integer", minimum: 1, maximum: MAX_LIMIT, default: DEFAULT_LIMIT },
+          },
+        ],
+        responses: {
+          200: json(ref("Relations"), "関係の強い順、割合の大きい順の関係"),
+          404: error("その法人の関係が無い (code: not_found)"),
+          ...ERRORS,
+        },
+      },
+    },
+    "/v1/crops/{id}/{country}": {
+      get: {
+        summary: "野菜の収穫量・物価・輸入量と産地",
+        description:
+          "野菜 1 つの、国 1 つでの数字を返します。indicators は全国の収穫量・消費者物価指数・輸入量の最新の値、prefectures は収穫量が公表された都道府県を多い順に並べたものです。推移や内訳は include で指定します。統計ごとに品目の範囲が少し違います。値は e_stat の表のままで、順位と割合は計算しません。今ある国は日本 (jp) だけです",
+        parameters: [
+          {
+            ...pathParam("id", `野菜の ID。${CROP_IDS.join("・")}`),
+            schema: { type: "string", enum: CROP_IDS, example: "cabbages" },
+          },
+          {
+            ...pathParam("country", "国 (ISO 3166-1 の 2 文字の小文字)"),
+            schema: { type: "string", enum: CROP_COUNTRIES },
+          },
+          {
+            name: "include",
+            in: "query",
+            required: false,
+            description: `追加する項目をカンマで区切る (${CROP_INCLUDE.join("、")})。harvest_history は全国の収穫量の推移、seasons は出回る季節ごとの収穫量、consumer_prices は消費者物価指数の月ごとの推移、cities は都市ごとの小売価格・購入量・支出、imports は輸入量の推移と輸入元。未定義の名前は 400 invalid_request`,
+            schema: { type: "string", example: "harvest_history,imports" },
+          },
+        ],
+        responses: {
+          200: json(ref("Crop"), "野菜の数字と産地"),
+          404: error("野菜が無い (code: not_found)"),
+          ...ERRORS,
+        },
+      },
+    },
+    "/v1/areas/{code}/similar": {
+      get: {
+        summary: "似た町丁目",
+        description:
+          "町丁目を 1 つ渡すと、指標の組が近い町丁目を全国から近い順に返します。比べる指標は 11 個 (人口密度、15 歳未満・65 歳以上・75 歳以上の割合、1 世帯あたりの人数、人口あたりの飲食店・食料品店・そのほかの小売店・医療と福祉・教育の施設の数、最寄り駅までの距離) で、重みは同じです。対象は、国勢調査の人口が 50 人以上で、年齢別の人口が秘匿されておらず、10 km 以内に駅がある町丁目です。対象外の町丁目を渡すと results は空の配列です。指標の値は /v1/areas/batch に results の code を渡して取ります",
+        parameters: [
+          pathParam("code", "小地域コード (9 桁・11 桁)"),
+          {
+            name: "limit",
+            in: "query",
+            required: false,
+            description: "返す件数",
+            schema: {
+              type: "integer",
+              minimum: 1,
+              maximum: similar.MAX_LIMIT,
+              default: similar.DEFAULT_LIMIT,
+            },
+          },
+        ],
+        responses: {
+          200: json(ref("SimilarAreas"), "近い順の町丁目"),
+          404: error("地域が無い (code: not_found)"),
           ...ERRORS,
         },
       },
@@ -392,14 +514,7 @@ export const openapi = {
         },
       }),
       Area: object({
-        area: object({
-          code: { type: "string" },
-          level: { type: "string", enum: ["city", "ward", "town_village", "small_area"] },
-          name: { type: "string" },
-          local_government_code: nullable("string"),
-          prefecture_code: { type: "string" },
-          parent_code: nullable("string"),
-        }),
+        area: areaRef,
         indicators: {
           oneOf: [indicators(CITY), indicators(SMALL)],
           description: "市区町村と小地域で指標が違う",
@@ -456,6 +571,149 @@ export const openapi = {
         },
         source: ref("Source"),
       }),
+      SimilarAreas: object({
+        area: areaRef,
+        results: {
+          type: "array",
+          items: object({
+            area: areaRef,
+            distance: {
+              type: "number",
+              description:
+                "指標のベクトルどうしの直線距離。0 以上で、小さいほど近い。同じバージョンの中で大小を比べるための値。一番近い町丁目までの距離は 9 割の町丁目で 1.04 以下で、2 を超える相手は指標の組が遠い",
+            },
+          }),
+        },
+        source: ref("Source"),
+      }),
+      Crop: object(
+        {
+          crop: object({
+            id: { type: "string" },
+            country: { type: "string", description: "ISO 3166-1 の 2 文字" },
+            name: { type: "string", description: "作物統計の品目の名前" },
+            name_en: { type: "string" },
+            other_names: { type: "array", items: { type: "string" } },
+            agrovoc_id: nullable("string", "FAO の農業の用語集 AGROVOC の ID"),
+          }),
+          indicators: object({
+            harvest: { ...ref("Value"), description: "全国の収穫量（t）" },
+            consumer_price_index: {
+              ...ref("Value"),
+              description: "全国の消費者物価指数（基準の年の平均が 100）。as_of は年月",
+            },
+            import_quantity: {
+              ...ref("Value"),
+              description: "12 か月そろった最新の年の輸入量（t）。生鮮と冷蔵だけ",
+            },
+          }),
+          prefectures: {
+            type: "array",
+            description: "indicators.harvest と同じ年の収穫量が公表された都道府県。多い順",
+            items: object({
+              prefecture_code: { type: "string" },
+              harvest: { type: "number", description: "収穫量（t）" },
+            }),
+          },
+          harvest_history: {
+            type: "array",
+            items: object({
+              year: { type: "integer" },
+              harvest: nullable("number", "全国の収穫量（t）"),
+            }),
+          },
+          seasons: {
+            type: ["array", "null"],
+            description: "indicators.harvest と同じ年の、統計の季節の区分ごとの収穫量",
+            items: object({
+              season: { type: "string" },
+              prefecture_code: nullable("string", "null は全国"),
+              harvest: { type: "number", description: "収穫量（t）" },
+            }),
+          },
+          consumer_prices: {
+            type: ["array", "null"],
+            items: object({
+              month: { type: "string", description: "年月 (2026-10)" },
+              index: { type: "number", description: "全国の消費者物価指数" },
+            }),
+          },
+          cities: {
+            type: ["array", "null"],
+            items: object({
+              measure: {
+                type: "string",
+                enum: ["price", "quantity", "expenditure"],
+                description:
+                  "price は小売物価統計の 1 年の平均価格（円）、quantity と expenditure は家計調査の 2 人以上の 1 世帯あたり 1 年の購入量（g）と支出（円）",
+              },
+              area_code: { type: "string", description: "市区町村コード (5 桁)。00000 は全国" },
+              area_name: { type: "string" },
+              year: { type: "integer" },
+              value: { type: "number" },
+            }),
+          },
+          imports: {
+            ...object({
+              item_name: nullable("string", "貿易統計での品目の呼び名"),
+              history: {
+                type: "array",
+                items: object({
+                  year: { type: "integer" },
+                  last_month: { type: "integer", description: "値に入っている最後の月" },
+                  quantity: { type: "number", description: "輸入量（t）" },
+                }),
+              },
+              countries_year: nullable("integer", "countries の年"),
+              countries: {
+                type: "array",
+                description: "輸入量の多い 5 つまでの国と地域",
+                items: object({
+                  trade_country_code: { type: "string", description: "貿易統計の国の番号" },
+                  name: { type: "string" },
+                  quantity: { type: "number", description: "輸入量（t）" },
+                }),
+              },
+            }),
+            type: ["object", "null"],
+          },
+          source: ref("Source"),
+        },
+        ["crop", "indicators", "prefectures", "source"],
+      ),
+      Relations: object({
+        company: object({ id: { type: "string" }, name: { type: "string" } }),
+        total: { type: "integer", description: "絞り込んだ後の行数 (limit で切る前)" },
+        relations: {
+          type: "array",
+          items: object({
+            role: { type: "string", enum: ROLES, description: "相手の会社の立場" },
+            company: object({
+              id: nullable("string", "相手の法人番号。照合できなかった相手は null"),
+              name: {
+                type: "string",
+                description: "法人番号があれば現在の商号、無ければ書類に書かれた名称",
+              },
+            }),
+            relation: { type: "string", enum: RELATIONS },
+            category: nullable("string", "「関係会社の状況」に書かれた区分。大株主だけの行は null"),
+            ratio: nullable("number", "議決権の割合と持株比率の大きいほう (0〜1)"),
+            voting_rights_ratio: nullable("number", "「関係会社の状況」の議決権の割合 (0〜1)"),
+            shareholding_ratio: nullable("number", "「大株主の状況」の持株比率 (0〜1)"),
+            is_trust_account: { type: "boolean", description: "信託口の大株主か" },
+            match_method: nullable(
+              "string",
+              "相手の法人番号の照合の方法。name は同じ商号の現存法人が 1 つだけ、name_and_city は同じ商号の法人のうち書類の住所の市区町村に本店のある法人が 1 つだけ",
+            ),
+            as_of: nullable("string", "関係が書かれた書類の決算期末"),
+            documents: object({
+              holder: nullable("string", "出資する側の書類 (EDINET の書類管理番号)"),
+              investee: nullable("string", "出資される側の書類 (EDINET の書類管理番号)"),
+            }),
+          }),
+        },
+        source: ref("Source"),
+      }),
       Point: object(
         {
           point: object({ latitude: { type: "number" }, longitude: { type: "number" } }),
@@ -476,9 +734,36 @@ export const openapi = {
               pluvial_flood: item({ oneOf: [{ type: "null" }, depth] }),
               storm_surge: item({ oneOf: [{ type: "null" }, depth] }),
               tsunami: item({ oneOf: [{ type: "null" }, depth] }),
+              flood_duration: item({
+                oneOf: [
+                  { type: "null" },
+                  object({
+                    duration_label: nullable("string", "浸水継続時間の区分。元のデータの表記"),
+                    duration_rank: nullable("integer", "区分の番号 (1〜7)。大きいほど長い"),
+                    rivers: {
+                      type: "array",
+                      description: "河川ごとの最も長い区分。長い順",
+                      items: { type: "object" },
+                    },
+                  }),
+                ],
+              }),
             },
             ["flood"],
           ),
+          flood_collapse: item({
+            oneOf: [
+              { type: "null" },
+              object({
+                zones: {
+                  type: "array",
+                  description:
+                    "点を含む家屋倒壊等氾濫想定区域。river_name と hazard_class (1=氾濫流、2=河岸侵食)・hazard_label",
+                  items: { type: "object" },
+                },
+              }),
+            ],
+          }),
           landslide: item({ type: ["array", "null"], items: { type: "object" } }),
           liquefaction: item({ oneOf: [{ type: "null" }, { type: "object" }] }),
           elevation: item({
@@ -493,12 +778,55 @@ export const openapi = {
               }),
             ],
           }),
+          terrain: item({
+            oneOf: [
+              { type: "null" },
+              object({
+                slope: {
+                  type: "number",
+                  description:
+                    "傾斜（度、0.5 度刻み）。点を含む約 10 m の画素と周り 8 画素の標高から計算した値",
+                },
+                relative_height: {
+                  type: "number",
+                  description:
+                    "比高（m）。点を含む画素の標高から、半径約 250 m の画素の標高の平均を引いた値。負なら周りより低い",
+                },
+              }),
+            ],
+          }),
           source: ref("Source"),
         },
         ["point", "use_district", "inundation", "elevation", "source"],
       ),
     },
   },
+};
+
+/** エンティティの種類。パスの資源の名前で決まり、仕様書を読む画面が見出しに使う */
+const TAGS = { areas: "地域", points: "地点", companies: "会社", crops: "野菜" };
+const isResource = (name: string): name is keyof typeof TAGS => Object.hasOwn(TAGS, name);
+
+const tagOf = (path: string) => {
+  const name = path.split("/")[2] ?? "";
+  if (!isResource(name)) throw new Error(`No tag for ${path}`);
+  return TAGS[name];
+};
+
+export const openapi = {
+  ...spec,
+  tags: Object.values(TAGS).map((name) => ({ name })),
+  paths: Object.fromEntries(
+    Object.entries(spec.paths).map(([path, methods]) => [
+      path,
+      Object.fromEntries(
+        Object.entries(methods).map(([method, operation]) => [
+          method,
+          { tags: [tagOf(path)], ...operation },
+        ]),
+      ),
+    ]),
+  ),
 };
 
 export const DOCS_HTML = `<!doctype html>

@@ -34,11 +34,14 @@ def within(geometry: str) -> str:
     )
 
 
-# 元の表を範囲で絞る条件。洪水は行が多いので、外接矩形の列で先に絞る
+# 元の表を範囲で絞る条件。洪水の表は行が多いので、外接矩形の列で先に絞る
+BBOX = " OR ".join(
+    f"(xmax >= {w} AND xmin <= {e} AND ymax >= {s} AND ymin <= {n})" for w, s, e, n in BOXES
+)
 FILTERS = {
-    "nlftp.hazard.flood_inundation_areas": " OR ".join(
-        f"(xmax >= {w} AND xmin <= {e} AND ymax >= {s} AND ymin <= {n})" for w, s, e, n in BOXES
-    ),
+    "nlftp.hazard.flood_inundation_areas": BBOX,
+    "nlftp.hazard.flood_duration_areas": BBOX,
+    "nlftp.hazard.flood_collapse_areas": BBOX,
     "nlftp.hazard.pluvial_flood_inundation_areas": within("geometry"),
     "nlftp.hazard.storm_surge_inundation_areas": within("geometry"),
     "nlftp.hazard.tsunami_inundation_areas": within("geometry"),
@@ -65,7 +68,15 @@ def model(name: str) -> str:
 
 
 (OUT / "point_profile").mkdir(parents=True, exist_ok=True)
-for name in ["use_district", "inundation", "liquefaction", "landslide", "coverage"]:
+for name in [
+    "use_district",
+    "inundation",
+    "flood_duration",
+    "flood_collapse",
+    "liquefaction",
+    "landslide",
+    "coverage",
+]:
     con.execute(f"COPY ({model(name)}) TO '{OUT / 'point_profile' / name}.parquet' (FORMAT parquet, COMPRESSION zstd)")
 
 # 境界タイル (geocoder と同じファイル) から、テストの点の入るタイルだけを取り出して

@@ -1,4 +1,5 @@
 // 索引の設定 (index/<名前>/sdb.config.ts) で共通に使うもの
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import type { SourcePlugin } from "static-db-builder/build";
@@ -7,8 +8,6 @@ import { r2 } from "static-db-builder/host/r2";
 import { fdl } from "static-db-builder/source/fdl";
 import { folder } from "static-db-builder/source/folder";
 import { views } from "static-db-builder/source/views";
-
-import { INDEX_ROOT } from "../src/columns.ts";
 
 const { DATA_URL = "https://data.queria.io/", FIXTURE_DIR, FIXTURE_INDEX_DIR } = process.env;
 
@@ -19,8 +18,28 @@ export const dataset = (name: string, queries: Record<string, string>): SourcePl
     queries,
   );
 
+/** フォルダーの表を読む。VERSION のファイルがあれば、索引の sourceVersion をその中身 (元のデータセットのバージョン) にする */
+const versioned = (dir: string): SourcePlugin => {
+  const source = folder(dir);
+  const file = join(dir, "VERSION");
+  if (!existsSync(file)) return source;
+  return {
+    snapshot: async (context) => ({
+      ...(await source.snapshot(context)),
+      version: readFileSync(file, "utf8").trim(),
+    }),
+  };
+};
+
+/** tables.py が TABLES_DIR に書いた Parquet から、SQL で索引の表を作る。テストで使う索引は FIXTURE_DIR のフォルダーの名前を fixture に渡す */
+export const tables = (queries: Record<string, string>, fixture?: string): SourcePlugin => {
+  const dir = FIXTURE_DIR && fixture ? join(FIXTURE_DIR, fixture) : process.env.TABLES_DIR;
+  if (!dir) throw new Error("TABLES_DIR is not set");
+  return views(versioned(dir), queries);
+};
+
 /**
- * 索引を置く R2。バケットは INDEX_BUCKET で選ぶ (既定は stg)。sdb deploy は環境変数 R2_ACCESS_KEY_ID と R2_SECRET_ACCESS_KEY も読む。
+ * 索引を置く R2 (cloudflare.config.ts の INDEX)。sdb deploy は環境変数 R2_ACCESS_KEY_ID と R2_SECRET_ACCESS_KEY も読む。
  * テスト (index/fixture.ts) は手元のフォルダーに置く
  */
 export const host = (name: string) =>
@@ -28,8 +47,8 @@ export const host = (name: string) =>
     ? local(join(FIXTURE_INDEX_DIR, name), { versioned: true })
     : r2({
         accountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? "",
-        bucket: process.env.INDEX_BUCKET ?? "profile-index-stg",
-        prefix: `${INDEX_ROOT}${name}/`,
+        bucket: "profile-index",
+        prefix: `${name}/`,
       });
 
 export const output = (name: string) =>

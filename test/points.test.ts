@@ -2,6 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 
 import * as elevation from "../src/elevation";
+import { terrainOf } from "../src/png";
 import * as source from "../src/source";
 import { findPoint, pointSources } from "../src/points";
 import * as searchIndex from "../src/search-index";
@@ -14,10 +15,15 @@ type Depth = { depth_label: string; depth_min: number | null; depth_max: number 
 type Point = {
   point: { latitude: number; longitude: number };
   use_district: Item & { value: { use_district: string; floor_area_ratio: number } | null };
-  inundation: Record<"flood" | "pluvial_flood" | "storm_surge" | "tsunami", Item>;
+  inundation: Record<
+    "flood" | "pluvial_flood" | "storm_surge" | "tsunami" | "flood_duration",
+    Item
+  >;
+  flood_collapse: Item;
   landslide: Item & { value: { zone_type: string }[] | null };
   liquefaction: Item & { value: { liquefaction_note: string } | null };
   elevation: Item & { value: { elevation: number } | null };
+  terrain: Item;
   source: { dataset: string; version: string; attribution: string };
 };
 
@@ -83,7 +89,33 @@ describe("地点", () => {
     },
   );
 
-  it("2 地点ずつ処理する間に main が進んでも、地点と標高の索引をバッチ内で固定する", async () => {
+  it("1 つのリクエストの中で同じファイルを 2 度読まない", async () => {
+    const read = vi.fn<(key: string) => void>();
+    const counted = (bucket: R2Bucket) =>
+      new Proxy(bucket, {
+        get: (target, name) =>
+          name === "get"
+            ? (key: string, options?: R2GetOptions) => {
+                read(JSON.stringify([key, options?.range]));
+                return target.get(key, options);
+              }
+            : Reflect.get(target, name),
+      });
+    const log = { reads: 0, bytes: 0 };
+    const sources = pointSources(
+      { ...env, INDEX: counted(env.INDEX), ASSETS: counted(env.ASSETS) },
+      log,
+    );
+    const include = new Set(["storm_surge", "landslide", "terrain"]);
+    const found = await Promise.all(
+      Array.from({ length: 10 }, () => findPoint(sources, 139.831455, 35.679165, log, include)),
+    );
+    const keys = read.mock.calls.map(([key]) => key);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(new Set(found.map((p) => JSON.stringify(p))).size).toBe(1);
+  });
+
+  it("分けて処理する間に main が進んでも、地点と標高の索引をバッチ内で固定する", async () => {
     const [openPoint, loadIndex] = [searchIndex.openPoint, source.loadIndex];
     let opened = 0;
     let loaded = 0;
@@ -99,12 +131,12 @@ describe("地点", () => {
     const heights = vi.spyOn(elevation, "elevationAt");
     try {
       for (const version of [1, 2]) {
-        const response = await batch(5);
+        const response = await batch(12);
         expect(response.status).toBe(200);
         const { results } = await response.json<{ results: Point[] }>();
-        expect(results.map((r) => r.source.version)).toEqual(Array(5).fill(`point@${version}`));
+        expect(results.map((r) => r.source.version)).toEqual(Array(12).fill(`point@${version}`));
         expect(heights.mock.calls.map(([index]) => index.version)).toEqual(
-          Array(5).fill(`elevation@${version}`),
+          Array(12).fill(`elevation@${version}`),
         );
         heights.mockClear();
       }
@@ -161,6 +193,30 @@ describe("地点", () => {
     expect((await get(139.85, 35.6)).elevation).toMatchObject({ value: null, covered: false });
   });
 
+  it("傾斜と比高: 地形タイルの点を含む画素の値を返す", async () => {
+    // 国土地理院の標高タイルから直接計算した値を、0.5 度と 0.1m に丸めたものと同じ
+    expect((await get(140.1114, 36.0825, "terrain")).terrain).toEqual({
+      value: { slope: 1.5, relative_height: 0.4 },
+      covered: true,
+      as_of: null,
+      source: "elevation.main.tiles",
+    });
+    expect((await get(139.831455, 35.679165, "terrain")).terrain.value).toEqual({
+      slope: 0.5,
+      relative_height: 0.1,
+    });
+    expect((await get(139.85, 35.6, "terrain")).terrain).toMatchObject({
+      value: null,
+      covered: false,
+    });
+    expect(await get(140.1114, 36.0825)).not.toHaveProperty("terrain");
+  });
+
+  it("地形タイルの色: 傾斜と比高に戻し、データの無い画素は null にする", () => {
+    expect(terrainOf([2, 127, 236])).toEqual({ slope: 1, relative_height: -2 });
+    expect(terrainOf([255, 0, 0])).toBeNull();
+  });
+
   it("つくば駅: 用途地域・液状化を返し、区域の外は value を null にする", async () => {
     const body = await get(140.1114, 36.0825, "storm_surge,landslide,liquefaction");
     expect(body.point).toEqual({ latitude: 36.0825, longitude: 140.1114 });
@@ -182,6 +238,45 @@ describe("地点", () => {
       version: expect.any(String),
     });
     expect(body.source.attribution).toContain("国土数値情報");
+  });
+
+  it("浸水継続時間は最も長い区分と河川ごとの区分を、家屋倒壊は点を含む区域を返す", async () => {
+    const include = "flood_duration,flood_collapse";
+    const koto = await get(139.831455, 35.679165, include);
+    expect(koto.inundation.flood_duration).toEqual({
+      value: {
+        duration_label: "336時間以上672時間未満",
+        duration_rank: 6,
+        rivers: [
+          { river_name: "荒川", duration_label: "336時間以上672時間未満", duration_rank: 6 },
+        ],
+      },
+      covered: true,
+      as_of: "2025",
+      source: "nlftp.hazard.flood_duration_areas",
+    });
+    // 区域の外。河川ごとに作られていて、収録を地域で判定できない
+    expect(koto.flood_collapse).toEqual({
+      value: null,
+      covered: null,
+      as_of: null,
+      source: "nlftp.hazard.flood_collapse_areas",
+    });
+
+    const fussa = await get(139.331476, 35.730387, include);
+    expect(fussa.inundation.flood_duration.value).toMatchObject({
+      duration_rank: 1,
+      rivers: [{ river_name: "多摩川" }, { river_name: "大栗川" }, { river_name: "浅川" }],
+    });
+    expect(fussa.flood_collapse).toMatchObject({
+      value: { zones: [{ river_name: "多摩川", hazard_class: 1, hazard_label: "氾濫流" }] },
+      covered: true,
+      as_of: "2025",
+    });
+
+    const base = await get(139.331476, 35.730387);
+    expect(Object.keys(base.inundation)).toEqual(["flood"]);
+    expect(base).not.toHaveProperty("flood_collapse");
   });
 
   it("江東区: 重なる浸水の区域から最も深いものを返し、洪水は河川ごとにも返す", async () => {

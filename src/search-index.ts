@@ -8,12 +8,14 @@ import {
   type Transport,
 } from "static-db-builder/client";
 
-import { INDEX_ROOT } from "./columns";
 import { search as area } from "./index-area.generated";
 import { search as company } from "./index-company.generated";
+import { search as crop } from "./index-crop.generated";
 import { search as point } from "./index-point.generated";
+import { search as similar } from "./index-similar.generated";
 import { search as us } from "./index-us.generated";
 import type { ReadLog } from "./parquet";
+import { shareReads } from "./share";
 
 export type IndexEnv = {
   /** 索引の置き場 (R2、cloudflare.config.ts) */
@@ -25,33 +27,51 @@ export type IndexEnv = {
 /** 覚えている manifest を読み直すまでの時間 */
 const REFRESH_MS = 60_000;
 
-const transport = (bucket: R2Bucket, root: string, log: ReadLog) =>
-  ({
-    files: async (path) => (await bucket.get(root + path))?.arrayBuffer() ?? null,
-    range: async (path, offset, length) => {
-      const object = await bucket.get(root + path, { range: { offset, length } });
-      if (!object) throw new Error(`not found: ${root}${path}`);
-      return object.arrayBuffer();
-    },
-    onRead: (_path, bytes) => {
-      log.reads += 1;
-      log.bytes += bytes;
-    },
-  }) satisfies Transport;
+const transport = (bucket: R2Bucket, root: string, log: ReadLog) => {
+  const count = async (object: R2ObjectBody) => {
+    const data = await object.arrayBuffer();
+    log.reads += 1;
+    log.bytes += data.byteLength;
+    return data;
+  };
+  const files = shareReads<ArrayBuffer | null>();
+  const ranges = shareReads<ArrayBuffer>();
+  return {
+    files: (path) =>
+      files(path, async () => {
+        const object = await bucket.get(root + path);
+        return object && count(object);
+      }),
+    range: (path, offset, length) =>
+      ranges(`${path}:${offset}-${length}`, async () => {
+        const object = await bucket.get(root + path, { range: { offset, length } });
+        if (!object) throw new Error(`not found: ${root}${path}`);
+        return count(object);
+      }),
+  } satisfies Transport;
+};
 
 /**
  * 索引を開く関数を作る。manifest は覚えているものですぐ答え、古ければ waitUntil で裏で読み直す。
  * 読み直しに失敗したら前のバージョンを使い続ける。ほかの要求が始めた読み取りは Workers では待てないので、
  * 読み終えたものだけを覚える
  */
-const opener = <const S extends typeof area | typeof company | typeof us | typeof point>(
+const opener = <
+  const S extends
+    | typeof area
+    | typeof company
+    | typeof us
+    | typeof point
+    | typeof similar
+    | typeof crop,
+>(
   name: string,
   search: S,
 ) => {
   const memory = new Map<string, unknown>();
   let loaded: { manifest: Manifest; at: number } | undefined;
   return async (env: IndexEnv, log: ReadLog) => {
-    const io = transport(env.INDEX, `${INDEX_ROOT}${name}/`, log);
+    const io = transport(env.INDEX, `${name}/`, log);
     const load = async () => {
       const manifest = await loadManifest(search.destination, io.files);
       loaded = { manifest, at: Date.now() };
@@ -64,7 +84,7 @@ const opener = <const S extends typeof area | typeof company | typeof us | typeo
     }
     const manifest = known?.manifest ?? (await load());
     const db = await createClient<S["indexes"]>(search, { ...io, manifest, memory });
-    return { version: manifest.version, db };
+    return { version: manifest.sourceVersion, db };
   };
 };
 
@@ -72,8 +92,12 @@ export const openArea = opener("area", area);
 export const openCompany = opener("company", company);
 export const openUs = opener("us", us);
 export const openPoint = opener("point", point);
+export const openSimilar = opener("similar", similar);
+export const openCrop = opener("crop", crop);
 
 export type AreaIndex = Awaited<ReturnType<typeof openArea>>;
 export type CompanyIndex = Awaited<ReturnType<typeof openCompany>>;
 export type UsIndex = Awaited<ReturnType<typeof openUs>>;
 export type PointIndex = Awaited<ReturnType<typeof openPoint>>;
+export type CropIndex = Awaited<ReturnType<typeof openCrop>>;
+export type SimilarIndex = Awaited<ReturnType<typeof openSimilar>>;

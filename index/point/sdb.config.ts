@@ -12,6 +12,8 @@ const inundation = (hazard: string, columns = "") =>
    from inundation where hazard = '${hazard}'`;
 
 const at = { at: covers("geometry") };
+// 高潮と津波は一部の地域に偏り、自動の分け方では 1 回に読む量が上限の 64 KiB を超えるファイルが出る
+const atIn = (buckets: number) => ({ at: covers("geometry", { layout: { buckets } }) });
 
 export default {
   source: dataset("point_profile", {
@@ -21,6 +23,10 @@ export default {
     pluvial_flood: inundation("pluvial_flood"),
     storm_surge: inundation("storm_surge"),
     tsunami: inundation("tsunami"),
+    flood_duration: `select river_name, duration_rank, duration_label, as_of, ${GEOMETRY}
+      from flood_duration`,
+    flood_collapse: `select river_name, hazard_class, hazard_label, as_of, ${GEOMETRY}
+      from flood_collapse`,
     landslide: `select phenomenon_code, phenomenon, zone_code, zone_type, is_designated, zone_name, as_of, ${GEOMETRY}
       from landslide`,
     liquefaction:
@@ -31,9 +37,10 @@ export default {
     use_district: at,
     flood: at,
     pluvial_flood: at,
-    // 高潮と津波は一部の地域に偏り、自動の分け方では 1 回に読む量が上限の 64 KiB を超えるファイルが出る
-    storm_surge: { at: covers("geometry", { layout: { buckets: 8_192 } }) },
-    tsunami: { at: covers("geometry", { layout: { buckets: 32_768 } }) },
+    storm_surge: atIn(8_192),
+    tsunami: atIn(32_768),
+    flood_duration: at,
+    flood_collapse: at,
     landslide: at,
     liquefaction: { byMesh: exact("mesh_code") },
     coverage: { all: all({ order: ["layer", "area_code", "as_of"] }) },
