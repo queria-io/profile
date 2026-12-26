@@ -32,6 +32,8 @@ curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/co
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/areas/13101008002/similar?limit=5"
 # 店のにぎわいだけで比べる (by は people・shops・access)
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/areas/13101008002/similar?by=shops"
+# 米国の地域から探す。名前と、地域の中の点の座標を返す
+curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/areas/13101008002/similar?country=US&limit=5"
 # 野菜の収穫量・物価・輸入量と産地。推移や輸入元は include で足す
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/crops/cabbages/jp?include=harvest_history,imports"
 # 100 件までまとめて

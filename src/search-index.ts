@@ -13,6 +13,7 @@ import { search as company } from "./index-company.generated";
 import { search as crop } from "./index-crop.generated";
 import { search as point } from "./index-point.generated";
 import { search as similar } from "./index-similar.generated";
+import { search as similarWorld } from "./index-similar_world.generated";
 import { search as us } from "./index-us.generated";
 import { type ColoEnv, coloOf } from "./colo";
 import type { ReadLog } from "./parquet";
@@ -74,6 +75,7 @@ const opener = <
     | typeof us
     | typeof point
     | typeof similar
+    | typeof similarWorld
     | typeof crop,
 >(
   name: string,
@@ -104,6 +106,7 @@ export const openCompany = opener("company", company);
 export const openUs = opener("us", us);
 export const openPoint = opener("point", point);
 export const openSimilar = opener("similar", similar);
+export const openSimilarWorld = opener("similar_world", similarWorld);
 export const openCrop = opener("crop", crop);
 
 export type AreaIndex = Awaited<ReturnType<typeof openArea>>;
@@ -112,3 +115,4 @@ export type UsIndex = Awaited<ReturnType<typeof openUs>>;
 export type PointIndex = Awaited<ReturnType<typeof openPoint>>;
 export type CropIndex = Awaited<ReturnType<typeof openCrop>>;
 export type SimilarIndex = Awaited<ReturnType<typeof openSimilar>>;
+export type SimilarWorldIndex = Awaited<ReturnType<typeof openSimilarWorld>>;
