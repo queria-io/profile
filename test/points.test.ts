@@ -213,6 +213,18 @@ describe("地点", () => {
     expect((await get(139.85, 35.6)).elevation).toMatchObject({ value: null, covered: false });
   });
 
+  it.each([
+    [0, 90],
+    [0, -90],
+    [139, -86],
+    [180, 35],
+    [-180, 35],
+  ])("経度 %s・緯度 %s: 標高のタイルの範囲の外は covered を false にする", async (lng, lat) => {
+    const { elevation: height, terrain } = await get(lng, lat, "terrain");
+    expect(height).toMatchObject({ value: null, covered: false });
+    expect(terrain).toMatchObject({ value: null, covered: false });
+  });
+
   it("傾斜と比高: 地形タイルの点を含む画素の値を返す", async () => {
     // 国土地理院の標高タイルから直接計算した値を、0.5 度と 0.1m に丸めたものと同じ
     expect((await get(140.1114, 36.0825, "terrain")).terrain).toEqual({

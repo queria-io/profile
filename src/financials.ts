@@ -82,22 +82,25 @@ export type Financials = {
 export type Failure = { error: { code: "invalid_request" | "not_found"; message: string } };
 
 const MINUTE = 60_000;
-const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DAY = 24 * 60 * MINUTE;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** A date and time with a time zone (Z or ±hh:mm), as in RFC 3339 */
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/** The start of a date in UTC. null for a day the calendar does not have, which Date.parse moves to the next month */
+const startOf = (date: string): number | null => {
+  const t = Date.parse(`${date}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().startsWith(date) ? t : null;
+};
 
 /**
  * as_of as milliseconds since the epoch. A date alone means the end of that day in the
  * country's time zone, so reports filed during the day count as known. null if not valid
  */
 export const parseAsOf = (s: string, offsetMinutes: number): number | null => {
-  const d = DATE.exec(s);
-  if (d) {
-    const [y, m, day] = [Number(d[1]), Number(d[2]), Number(d[3])];
-    const start = new Date(Date.UTC(y, m - 1, day));
-    const valid = start.getUTCDate() === day && start.getUTCMonth() === m - 1;
-    return valid ? Date.UTC(y, m - 1, day + 1) - offsetMinutes * MINUTE - 1 : null;
-  }
+  const start = startOf(s.slice(0, 10));
+  if (start === null) return null;
+  if (DATE.test(s)) return start + DAY - offsetMinutes * MINUTE - 1;
   if (!DATE_TIME.test(s)) return null;
   const t = Date.parse(s);
   return Number.isNaN(t) ? null : t;

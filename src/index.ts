@@ -1,7 +1,7 @@
 // プロファイル API (DESIGN.md)。地域コード・法人番号から、area_profile・company_profile の 1 行を返す。
 // 座標からは、その地点の属性を point_profile から返す。
 // エラーの形・CORS・API キーの照合 (/v1/*) は共通 (src/api)
-import { type ApiBindings, apiApp, fail, reject, rows, waitUntilOf } from "./api/app";
+import { type ApiBindings, apiApp, reject, rows, waitUntilOf } from "./api/app";
 import { rejectUnknown } from "./api/parameters";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Context } from "hono";
@@ -59,6 +59,14 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 const POINT_KEYS = ["latitude", "longitude"];
+
+/** クエリの名前を調べる。未定義の名前と、同じ名前の繰り返し (どの値を使うか決められない) は invalid_request */
+const checkQuery = (c: C, allowed: readonly string[]) => {
+  const query = new URL(c.req.url).searchParams;
+  rejectUnknown(query, allowed);
+  const repeated = allowed.find((name) => query.getAll(name).length > 1);
+  if (repeated !== undefined) reject("invalid_request", `Pass ${repeated} only once`);
+};
 
 /** 地点のバッチで同時に処理する地点の数 */
 const POINTS_AT_ONCE = 10;
@@ -119,11 +127,8 @@ app.use("*", async (c, next) => {
 });
 
 app.get("/v1/points", async (c) => {
-  const query = new URL(c.req.url).searchParams;
-  rejectUnknown(query, [...POINT_KEYS, "include"]);
-  if (query.getAll("include").length > 1)
-    return reject("invalid_request", "Pass include only once");
-  const include = pointInclude(query.get("include") ?? undefined);
+  checkQuery(c, [...POINT_KEYS, "include"]);
+  const include = pointInclude(c.req.query("include"));
   const p = coordinates(c.req.query("latitude"), c.req.query("longitude"));
   if (!p) return reject("invalid_request", INVALID_POINT);
   return c.json(
@@ -169,7 +174,7 @@ app.post("/v1/points/batch", async (c) => {
 
 /** /v1/companies/{id}/financials?country=&as_of= (src/financials.ts) */
 app.get("/v1/companies/:id/financials", async (c) => {
-  rejectUnknown(new URL(c.req.url).searchParams, ["country", "as_of"]);
+  checkQuery(c, ["country", "as_of"]);
   const country = (c.req.query("country") ?? "JP").toUpperCase();
   if (!isCountry(country)) return reject("invalid_request", "country must be JP or US");
   const checked = checkRequest(c.req.param("id"), country, c.req.query("as_of") ?? null);
@@ -190,7 +195,7 @@ const RELATION_QUERY = [
 
 /** /v1/companies/{legal_entity_number}/relations (src/relations.ts) */
 app.get("/v1/companies/:id/relations", async (c) => {
-  rejectUnknown(new URL(c.req.url).searchParams, RELATION_QUERY);
+  checkQuery(c, RELATION_QUERY);
   const query = Object.fromEntries(
     RELATION_QUERY.map((name) => [name, c.req.query(name) ?? null]),
   ) as Record<(typeof RELATION_QUERY)[number], string | null>;
@@ -206,7 +211,7 @@ app.get("/v1/companies/:id/relations", async (c) => {
 
 /** /v1/areas/{code}/similar?by=&limit= (src/similar.ts) */
 app.get("/v1/areas/:code/similar", async (c) => {
-  rejectUnknown(new URL(c.req.url).searchParams, ["by", "limit"]);
+  checkQuery(c, ["by", "limit"]);
   const code = c.req.param("code");
   const checked = checkSimilar(code, c.req.query("limit") ?? null, c.req.query("by") ?? null);
   if ("error" in checked) return reject("invalid_request", checked.error.message);
@@ -221,7 +226,7 @@ app.get("/v1/areas/:code/similar", async (c) => {
 
 /** /v1/crops/{id}/{country}?include= (src/crops.ts) */
 app.get("/v1/crops/:id/:country", async (c) => {
-  rejectUnknown(new URL(c.req.url).searchParams, ["include"]);
+  checkQuery(c, ["include"]);
   const { id, country } = c.req.param();
   const checked = checkCrop(id, country, c.req.query("include") ?? null);
   if ("error" in checked) return reject("invalid_request", checked.error.message);
@@ -236,6 +241,10 @@ const KINDS: Record<string, (c: C, codes: string[]) => Promise<Results>> = {
   companies: async (c, codes) => findCompanies(await openCompany(envOf(c), c.get("log")), codes),
 };
 
+/** ほかの方法で呼ばれたときの 405。使える方法を Allow にも書く */
+const methodNotAllowed = (allow: "GET" | "POST") => () =>
+  reject("method_not_allowed", `Use ${allow}`, { Allow: allow });
+
 for (const [kind, find] of Object.entries(KINDS)) {
   app.post(`/v1/${kind}/batch`, async (c) => {
     const list = atMost((await listIn(c, "codes", '{"codes": ["..."]}')).list, MAX_BATCH);
@@ -244,7 +253,7 @@ for (const [kind, find] of Object.entries(KINDS)) {
     }
     return c.json({ results: await find(c, list) });
   });
-  app.all(`/v1/${kind}/batch`, () => fail("method_not_allowed", "Use POST"));
+  app.all(`/v1/${kind}/batch`, methodNotAllowed("POST"));
   app.get(`/v1/${kind}/:code`, async (c) => {
     rejectUnknown(new URL(c.req.url).searchParams, []);
     const [found] = await find(c, [c.req.param("code")]);
@@ -252,8 +261,8 @@ for (const [kind, find] of Object.entries(KINDS)) {
   });
 }
 
-app.all("/v1/points/batch", () => fail("method_not_allowed", "Use POST"));
-app.on(["POST", "PUT", "DELETE", "PATCH"], "/v1/*", () => fail("method_not_allowed", "Use GET"));
+app.all("/v1/points/batch", methodNotAllowed("POST"));
+app.on(["POST", "PUT", "DELETE", "PATCH"], "/v1/*", methodNotAllowed("GET"));
 
 app.get("/openapi.json", (c) => c.json(openapi, 200, DOCS_CACHE));
 app.get("/docs", (c) => c.html(DOCS_HTML, 200, DOCS_CACHE));

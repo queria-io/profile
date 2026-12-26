@@ -118,4 +118,16 @@ describe("parseAsOf", () => {
     expect(parseAsOf("2025-06-30T15:00:00+09:00", 540)).toBe(Date.parse("2025-06-30T06:00:00Z"));
     expect(parseAsOf("2025-6-30", 540)).toBeNull();
   });
+
+  it("rejects a day the calendar does not have, with or without a time", () => {
+    for (const day of ["2025-02-29", "2025-02-30", "2025-06-31", "2025-13-01", "2025-00-10"]) {
+      expect(parseAsOf(day, 540), day).toBeNull();
+      expect(parseAsOf(`${day}T00:00:00+09:00`, 540), day).toBeNull();
+    }
+    expect(parseAsOf("2024-02-29T00:00:00Z", 540)).toBe(Date.UTC(2024, 1, 29));
+  });
+
+  it("does not read the year 50 as 1950", () => {
+    expect(parseAsOf("0050-01-01", 0)).toBe(Date.parse("0050-01-01T23:59:59.999Z"));
+  });
 });
