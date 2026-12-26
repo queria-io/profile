@@ -1,5 +1,7 @@
 $schema: https://tabledoc.queria.io/schemas/table/v1.json
-title: 洪水の浸水継続時間（メッシュ別）
+title:
+  ja: 洪水の浸水継続時間（メッシュ別）
+  en: Flood inundation duration by grid square
 description: |-
   洪水（想定最大規模）の浸水継続時間の区域を 3 次メッシュで切り分けた表です。元は nlftp の hazard.flood_duration_areas（A31a）です。
 
