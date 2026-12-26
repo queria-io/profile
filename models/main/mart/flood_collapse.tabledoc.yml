@@ -1,0 +1,34 @@
+$schema: https://tabledoc.queria.io/schemas/table/v1.json
+title:
+  ja: 家屋倒壊等氾濫想定区域（メッシュ別）
+  en: Areas where flooding may destroy houses, by grid square
+description: |-
+  洪水のときに家屋の倒壊・流失のおそれがある区域（氾濫流・河岸侵食）を 3 次メッシュで切り分けた表です。元は nlftp の hazard.flood_collapse_areas（A31a）です。
+
+  - 氾濫流と河岸侵食、河川ごとの区域は同じ場所に重なります
+  - 区域を公表している河川だけです
+sources: [ksj]
+columns:
+  - name: mesh1_code
+    title: 1 次メッシュコード
+    description: 4 桁。ファイルはこの値ごとに分けている
+  - name: mesh_code
+    title: 3 次メッシュコード
+    description: 8 桁。この行の区域が入る 1km メッシュ
+    entity: mesh
+  - name: river_name
+    title: 河川名
+  - name: hazard_class
+    title: 区分コード
+    description: 1=氾濫流、2=河岸侵食
+    dimension: categorical
+  - name: hazard_label
+    title: 区分
+    description: 氾濫流 または 河岸侵食
+    dimension: categorical
+  - name: as_of
+    title: 時点
+    description: 元のデータの年度
+  - name: geometry
+    title: 区域
+    description: EPSG:6668。元の区域を 3 次メッシュの範囲で切ったもの

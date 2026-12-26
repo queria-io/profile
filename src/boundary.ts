@@ -10,8 +10,10 @@ import {
   type Source,
 } from "pmtiles";
 
+import type { Colo } from "./colo";
 import { contains } from "./geometry";
 import { type ReadLog } from "./parquet";
+import { shareReads } from "./share";
 
 type Level = "prefecture" | "city" | "small_area";
 
@@ -61,17 +63,29 @@ export type Areas = {
 
 /** R2 のオブジェクトを PMTiles の Source として読む */
 class R2Source implements Source {
+  private readonly share = shareReads<RangeResponse>();
+
   constructor(
     private readonly bucket: R2Bucket,
     private readonly key: string,
     private readonly log: ReadLog,
+    private readonly colo?: Colo,
   ) {}
 
   getKey(): string {
     return this.key;
   }
 
-  async getBytes(offset: number, length: number, _signal?: AbortSignal, etag?: string) {
+  getBytes(offset: number, length: number, _signal?: AbortSignal, etag?: string) {
+    return this.share(`${offset}-${length}-${etag}`, async () => {
+      if (!this.colo) return this.read(offset, length, etag);
+      // ファイル名に日付が入り、同じ名前で中身を替えないので、範囲だけで引く
+      const read = async () => (await this.read(offset, length)).data;
+      return { data: await this.colo(`${this.key}?${offset}-${length}`, read) };
+    });
+  }
+
+  private async read(offset: number, length: number, etag?: string) {
     const object = await this.bucket.get(this.key, {
       range: { offset, length },
       onlyIf: etag ? { etagMatches: etag } : undefined,
@@ -106,18 +120,15 @@ export const urlBucket = (base: string): R2Bucket =>
 // キャッシュはファイルのキーで引くので、PMTiles は問い合わせごとに作り、読んだ回数をその問い合わせの log に数える
 const cache = new ResolvedValueCache(25, undefined);
 
+/** 境界タイルを開く。1 つのリクエストの中で使い回す */
+export const openBoundaries = (bucket: R2Bucket, key: string, log: ReadLog, colo?: Colo) =>
+  new PMTiles(new R2Source(bucket, key, log, colo), cache);
+
 /**
  * 点の入る都道府県・市区町村・小地域。小地域のコードは頭 5 桁が市区町村、頭 2 桁が都道府県なので、
  * 小地域が当たればそれだけで 3 つ埋まる。海沿いなど小地域に入らない点だけ、市区町村・都道府県のタイルを読む
  */
-export const resolveAreas = async (
-  bucket: R2Bucket,
-  key: string,
-  lng: number,
-  lat: number,
-  log: ReadLog,
-): Promise<Areas> => {
-  const archive = new PMTiles(new R2Source(bucket, key, log), cache);
+export const resolveAreas = async (archive: PMTiles, lng: number, lat: number): Promise<Areas> => {
   const at = async (level: Level) => {
     const t = tilePoint(lng, lat, LEVEL_ZOOM[level]);
     const tile = (await archive.getZxy(t.z, t.x, t.y))?.data;

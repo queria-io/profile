@@ -7,6 +7,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Context } from "hono";
 
 import { urlBucket } from "./boundary";
+import { checkRequest as checkCrop, findCrop } from "./crops";
 import { checkRequest, findFinancials, isCountry } from "./financials";
 import { DOCS_HTML, openapi } from "./openapi";
 import { type ReadLog } from "./parquet";
@@ -14,7 +15,8 @@ import { MAX_POINT_BATCH, pointInclude } from "./point-options";
 import { findPoint, type PointEnv, pointSources } from "./points";
 import { findAreas, findCompanies } from "./profile";
 import { checkRequest as checkRelations, findRelations } from "./relations";
-import { openArea, openCompany, openUs } from "./search-index";
+import { openArea, openCompany, openCrop, openSimilar, openUs } from "./search-index";
+import { checkRequest as checkSimilar, findSimilar } from "./similar";
 
 export type Env = PointEnv &
   ApiBindings & {
@@ -35,6 +37,7 @@ const envOf = (c: C): Env => ({
   ...c.env,
   ASSETS: c.env.ASSETS_URL ? urlBucket(c.env.ASSETS_URL) : c.env.ASSETS,
   INDEX: c.env.INDEX_URL ? urlBucket(c.env.INDEX_URL) : c.env.INDEX,
+  CACHE: caches.default,
   waitUntil: waitUntilOf(c),
 });
 
@@ -56,6 +59,9 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 const POINT_KEYS = ["latitude", "longitude"];
+
+/** 地点のバッチで同時に処理する地点の数 */
+const POINTS_AT_ONCE = 10;
 
 /** 本文の JSON の `name` の配列。無ければ invalid_request */
 const listIn = async (c: C, name: "points" | "codes", shape: string) => {
@@ -139,11 +145,11 @@ app.post("/v1/points/batch", async (c) => {
     if (isObject(point)) rejectUnknown(point, POINT_KEYS);
   }
   let sources: ReturnType<typeof pointSources> | undefined;
-  // 浸水の多角形を全地点分同時に展開しないよう、2 地点ずつ処理する。
+  // 標高のタイルと浸水の多角形を全地点分同時に展開しないよう、数を決めて処理する
   const results = [];
-  for (let i = 0; i < list.length; i += 2) {
-    const pair = await Promise.all(
-      list.slice(i, i + 2).map((point) => {
+  for (let i = 0; i < list.length; i += POINTS_AT_ONCE) {
+    const found = await Promise.all(
+      list.slice(i, i + POINTS_AT_ONCE).map((point) => {
         const p = isObject(point) ? coordinates(point.latitude, point.longitude) : null;
         if (!p) return { point, error: { code: "invalid_request", message: INVALID_POINT } };
         // 1 点の読み出しの失敗で、ほかの点の結果まで 500 にしない
@@ -156,7 +162,7 @@ app.post("/v1/points/batch", async (c) => {
         );
       }),
     );
-    results.push(...pair);
+    results.push(...found);
   }
   return c.json({ results });
 });
@@ -195,6 +201,31 @@ app.get("/v1/companies/:id/relations", async (c) => {
     c.req.param("id"),
     filter,
   );
+  return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
+});
+
+/** /v1/areas/{code}/similar?by=&limit= (src/similar.ts) */
+app.get("/v1/areas/:code/similar", async (c) => {
+  rejectUnknown(new URL(c.req.url).searchParams, ["by", "limit"]);
+  const code = c.req.param("code");
+  const checked = checkSimilar(code, c.req.query("limit") ?? null, c.req.query("by") ?? null);
+  if ("error" in checked) return reject("invalid_request", checked.error.message);
+  const found = await findSimilar(
+    await openSimilar(envOf(c), c.get("log")),
+    () => openArea(envOf(c), c.get("log")),
+    code,
+    checked,
+  );
+  return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
+});
+
+/** /v1/crops/{id}/{country}?include= (src/crops.ts) */
+app.get("/v1/crops/:id/:country", async (c) => {
+  rejectUnknown(new URL(c.req.url).searchParams, ["include"]);
+  const { id, country } = c.req.param();
+  const checked = checkCrop(id, country, c.req.query("include") ?? null);
+  if ("error" in checked) return reject("invalid_request", checked.error.message);
+  const found = await findCrop(await openCrop(envOf(c), c.get("log")), checked);
   return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
 });
 

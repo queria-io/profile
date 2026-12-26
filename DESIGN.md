@@ -1,6 +1,6 @@
 # プロファイル API
 
-地域コードか法人番号を渡すと、その地域・法人のよく使う指標を 1 回で返す API の設計。座標を渡すと、その地点の土地の属性 (用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向・標高) を返す。
+ID を渡すと、そのエンティティ (地域・会社・野菜) の数字とつながりを返す API の設計。座標を渡すと、その地点の土地の属性 (用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向・標高) を返す。
 ジオコーダー (geocoder.queria.io) と法人名寄せ (company-resolver.queria.io) と同じく、独立した Worker として profile.queria.io で出す。
 
 ## 何を返すか
@@ -9,10 +9,12 @@
 | --- | --- | --- |
 | `GET /v1/areas/{code}` | 市区町村コード (5 桁)・全国地方公共団体コード (6 桁)・小地域コード (9 桁・11 桁) | `queria/area_profile` の `profile.indicators_by_city` か `profile.indicators_by_small_area` の 1 行 |
 | `POST /v1/areas/batch` | 上と同じコードを 100 件まで | 同じ形の配列 |
+| `GET /v1/areas/{code}/similar?by=&limit=` | 小地域コード (9 桁・11 桁) | 指標の組が近い町丁目を、近い順に。`by` で切り口を選べる。下の「似た町丁目」を参照 |
 | `GET /v1/companies/{legal_entity_number}` | 法人番号 (13 桁) | `queria/company_profile` の `profile.companies` の 1 行 |
 | `POST /v1/companies/batch` | 法人番号を 100 件まで | 同じ形の配列 |
 | `GET /v1/companies/{id}/financials?country=&as_of=` | 会社の ID (`country` が JP なら法人番号、US なら CIK) と時点 | JP は `queria/company_profile` の `profile.financials`、US は `queria/us_filings` の `filings.company_financial_history` の、時点で公表済みだった行 |
 | `GET /v1/companies/{legal_entity_number}/relations?role=&relation=&min_ratio=` | 法人番号 (13 桁) と絞り込み | `queria/company_profile` の `profile.company_relations` の、その法人が出資する側か出資される側にある行 |
+| `GET /v1/crops/{id}/{country}?include=` | 野菜の ID と国 (`jp`) | `queria/e_stat` の統計から作った、野菜 1 つ・国 1 つの行。下の「野菜」を参照 |
 | `GET /v1/points?latitude=&longitude=` | 緯度・経度 | `queria/point_profile` の、点を含む区域・メッシュの行 |
 | `POST /v1/points/batch` | 緯度・経度を 50 件まで、共通の `include` は任意 | 同じ形の配列 |
 
@@ -125,12 +127,129 @@
 | `main.use_district` | 用途地域の多角形を 3 次メッシュ (1km) で切ったもの | 1 次メッシュごとのファイル、3 次メッシュコードの順、行グループ 2,048 行 |
 | `main.inundation` | 洪水・内水・高潮・津波の浸水想定区域を 1 つにし、3 次メッシュで切ったもの | 1 次メッシュと `hazard` ごとのファイル、3 次メッシュコードの順、行グループ 2,048 行 |
 | `main.landslide` | 土砂災害警戒区域・特別警戒区域を 3 次メッシュで切ったもの | `main.use_district` と同じ |
+| `main.flood_duration` | 洪水の浸水継続時間 (想定最大規模) の区域を 3 次メッシュで切ったもの | `main.use_district` と同じ |
+| `main.flood_collapse` | 家屋倒壊等氾濫想定区域 (氾濫流・河岸侵食) を 3 次メッシュで切ったもの | `main.use_district` と同じ |
 | `main.liquefaction` | 液状化の発生傾向 (250m メッシュ) | 1 次メッシュごとのファイル、250m メッシュコードの順 |
 | `main.coverage` | 区域のデータを収録している地域 | 1 ファイル (丸ごと読む) |
 
 - Worker はこの表を直接読まない。下の「データの読み方」の索引にしてから読む。索引では浸水を種類ごとの表に分け、指定されなかった種類・土砂災害・液状化は読まない。収録状況の `coverage` は用途地域にも使う
 - 多角形をメッシュで切っておくと、索引を作るときの 1 行が小さくなり、重い多角形を何度も切り直さずに済む
 - メッシュコードの式は `macros/mesh.sql` と `src/mesh.ts` で同じにする
+
+## 似た町丁目 (`/v1/areas/{code}/similar`)
+
+町丁目を 1 つ渡すと、指標の組が近い町丁目を全国から近い順に返す。出店先や移住先の候補を「この町に似た町」から探す用途を想定する。
+
+```
+GET /v1/areas/13101008002/similar?limit=5
+GET /v1/areas/13101008002/similar?by=shops
+```
+
+```json
+{
+  "area": { "code": "13101008002", "level": "small_area", "name": "千代田区平河町二丁目", "local_government_code": null, "prefecture_code": "13", "parent_code": "13101" },
+  "results": [
+    {
+      "area": { "code": "282060320", "level": "small_area", "name": "芦屋市公光町", "local_government_code": null, "prefecture_code": "28", "parent_code": "28206" },
+      "distance": 0.746
+    }
+  ],
+  "source": { "dataset": "queria/area_profile", "version": "01a1c830-…", "attribution": "…" }
+}
+```
+
+- `code` は小地域コード (9 桁・11 桁) だけを受ける。市区町村どうしの比較は、指標の組を別に決めてから足す
+- `by` は比べる切り口 (`people`・`shops`・`access`)。指定しないと 11 個の指標すべてで比べる。下の「切り口」を参照
+- `limit` は返す件数。既定 10、上限 20
+- `results` は近い順。渡した町丁目そのものは含めない。`area` は `/v1/areas/{code}` の `area` と同じ形で、指標が要るときは `/v1/areas/batch` に `code` を渡して取る
+- `distance` は 0 以上で、小さいほど近い。下の指標を並べたベクトルどうしの直線距離。同じバージョン・同じ切り口の中で大小を比べるための値で、バージョンや切り口をまたいで比べない。`by` を指定しないとき、一番近い町丁目までの距離は、半分の町丁目で 0.62 以下、9 割で 1.04 以下、99% で 1.77 以下。人口の少ない繁華街やオフィス街の町丁目は近い相手がおらず、距離が 2 を超えることがある。距離で切る引数は置かず、切るかどうかは呼ぶ側が決める
+- 対象の町丁目は、国勢調査の人口が 50 人以上で、年齢別の人口が秘匿されておらず、10 km 以内に駅がある町丁目 (約 17 万件)。対象外の町丁目を渡したときは `results` を空の配列で返す。存在しないコードは `not_found`
+
+### 指標の組
+
+11 個の指標を同じ重みで使う。値が数桁にわたる指標が多いので、どれも `ln(1 + x)` にしてから、全国の対象の町丁目の平均を 0、標準偏差を 1 にそろえる。
+
+| 観点 | 指標 |
+| --- | --- |
+| 人の多さ | 人口密度 |
+| 年齢 | 15 歳未満の割合、65 歳以上の割合、75 歳以上の割合 |
+| 世帯 | 1 世帯あたりの人数 |
+| 店舗・施設 | 人口 1,000 人あたりの飲食店、食料品店、そのほかの小売店、医療・福祉、教育の施設の数 |
+| 駅 | 最寄り駅までの距離 |
+
+- 地価・災害・都市計画の指標は入れない。値の無い町丁目が多く、入れると対象が大きく減るため
+- 最寄り駅の乗降客数は入れない。公表されていない駅の町丁目が約 1.9 万件 (北海道・東北が中心) ある。0 などの決まった値で埋めると、その町丁目の上位 10 件の 93% が同じく公表されていない町丁目になった (乗降客数を外すと 19%)
+- 重みを利用者が変える引数は置かない。答えを作り置きのベクトルだけで決めるため
+
+### 切り口 (`by`)
+
+何が似ているかで答えは変わる。`by` を指定すると、11 個のうち次の指標だけで比べる。標準化した値は同じものを使う。
+
+| `by` | 指標 |
+| --- | --- |
+| `people` | 15 歳未満の割合、65 歳以上の割合、75 歳以上の割合、1 世帯あたりの人数 |
+| `shops` | 人口密度、人口 1,000 人あたりの飲食店、食料品店、そのほかの小売店の数 |
+| `access` | 人口密度、人口 1,000 人あたりの教育の施設の数、最寄り駅までの距離 |
+
+- 医療・福祉の施設の数は、`by` を指定しないときだけ使う
+- 切り口ごとの答えはほとんど重ならない。2,000 件の町丁目で上位 100 件を比べると、重なりは平均で `people` と `shops` が 0.15 件、`people` と `access` が 0.14 件、`shops` と `access` が 1.6 件
+- 一番近い町丁目までの距離 (半分・9 割・99% の町丁目がこの値以下) は、`people` で 0.06・0.14・0.37、`shops` で 0.02・0.12・0.29、`access` で 0.01・0.05・0.13。指標の数が少ないほど小さくなる
+- 飲食店・食料品店・小売店が 1 つも無い町丁目は約 4.5 万件 (27%) ある。`shops` にこの町丁目を渡すと、同じく店が無く、人口密度の近い町丁目が返る。人口密度は整数なので `distance` が 0 で並ぶ町丁目が多く、同じ距離の中では小地域コードの順になる
+
+### データと読み方
+
+- ベクトルは API で計算しない。`queria/area_profile` の `profile.small_area_features` (町丁目コードと実数のリスト、対象の町丁目だけ) が持つ
+- 索引は `index/similar`。`profile.small_area_features` に、応答の `area` に要る列を `profile.indicators_by_small_area` から足した表 `similar_areas` で、町丁目コードで引く検索 (sstable) とベクトルの検索 (SDB の `static-db-builder/engine/vector` の `nearest()`、距離は `euclidean`) を持つ。地域の指標の索引 (`index/area`) とは別にして、片方の列を変えてももう片方を作り直さずに済むようにする
+- 切り口ごとに、ベクトルをその切り口の指標だけにした表 `similar_people`・`similar_shops`・`similar_access` を持つ。切り口と指標の対応は `src/columns.ts` の `SIMILAR_BY` だけに書き、索引の設定と Worker の両方が読む
+- Worker は渡された町丁目の行を引いてベクトルを取り、全件のベクトル (`by` なしで約 7.5 MB、`by` ありで約 2〜3 MB。切り口とバージョンごとに 1 回読む) と比べる。近似はしない。ベクトルの無い町丁目は、`index/area` で存在だけを確かめる
+- 実測 (Node.js、手元のファイル): 169,482 件で索引は 37.5 MB。Workers と R2 では未計測
+
+## 地点の追加項目: 浸水継続時間・家屋倒壊等氾濫想定区域・比高・傾斜
+
+`/v1/points` の `include` の 3 つの名前。既定の応答 (用途地域・洪水・標高) と読み取りの回数は変えない。
+
+| 名前 | 追加する項目 | 応答のキー | 元のデータ |
+| --- | --- | --- | --- |
+| `flood_duration` | 洪水の浸水継続時間 (想定最大規模) | `inundation.flood_duration` | `nlftp.hazard.flood_duration_areas` |
+| `flood_collapse` | 家屋倒壊等氾濫想定区域 (氾濫流・河岸侵食) | `flood_collapse` | `nlftp.hazard.flood_collapse_areas` |
+| `terrain` | 傾斜と比高 | `terrain` | `queria/elevation` の地形タイル |
+
+```json
+{
+  "inundation": {
+    "flood_duration": {
+      "value": {
+        "duration_label": "12時間以上24時間未満", "duration_rank": 2,
+        "rivers": [{ "river_name": "荒川", "duration_label": "12時間以上24時間未満", "duration_rank": 2 }]
+      },
+      "covered": null, "as_of": "2025", "source": "nlftp.hazard.flood_duration_areas"
+    }
+  },
+  "flood_collapse": {
+    "value": { "zones": [{ "river_name": "荒川", "hazard_class": 1, "hazard_label": "氾濫流" }] },
+    "covered": null, "as_of": "2025", "source": "nlftp.hazard.flood_collapse_areas"
+  },
+  "terrain": {
+    "value": { "slope": 1.8, "relative_height": -2.4 },
+    "covered": true, "as_of": null, "source": "elevation.main.tiles"
+  }
+}
+```
+
+- 浸水継続時間は洪水 (`inundation.flood`) と同じ形にする。点を含む区域が複数の河川にあるときは、`duration_rank` が最大の行を `value` の先頭に置き、河川ごとの行を `rivers` に並べる。`duration_label` と `duration_rank` は元の表の値をそのまま返す。時間の下限と上限を数値で返すかは、元の表に数値の列が入ってから決める
+- 家屋倒壊等氾濫想定区域は、点を含む区域の行を `zones` に並べる。`hazard_class` と `hazard_label` は元の表の値をそのまま返す。氾濫流と河岸侵食の両方に入る点は 2 行になる
+- どちらも区域の外は `value: null`、`covered` は洪水と同じく null (地域ごとの収録を数えられないため)
+- `terrain.value.slope` は度、`relative_height` は m。`relative_height` は点の画素の標高から周りの平均の標高を引いた値で、負なら周りより低い
+- 傾斜と比高は API で計算しない。標高タイルから前もって計算した地形タイルが `queria/elevation` にあり、Worker は標高と同じ読み方で点を含む画素の値を返す。傾斜は Horn の方法で計算し、色は `slope = 0.5 × R`、`relative_height = 0.1 × (G × 2^8 + B − 2^15)`、`(255, 0, 0)` はデータなし (`src/png.ts`)
+
+### 索引
+
+`main.flood_duration` と `main.flood_collapse` を `main.inundation` と同じ作り (3 次メッシュで切る、1 次メッシュごとのファイル、3 次メッシュコードの順) で足し、索引も 1 表ずつ分ける。指定されなかった表は読まない。読み取りは `flood_duration`・`flood_collapse` がそれぞれ 1 回、`terrain` は標高と同じタイルの範囲なら 1 回増える。
+
+### 傾斜と比高の範囲
+
+- 比高の「周り」は半径約 250m。100m では台地の縁や谷底が平らな土地と区別できず、500m では山あいの値が谷全体の深さになる
+- 傾斜は点の画素とその周り 8 画素 (約 10m の画素なので、約 30m 四方の傾き)
 
 ## 法人の財務 (`/v1/companies/{id}/financials`)
 
@@ -206,6 +325,20 @@
 - 索引は `index/company` の `relations`。`company_relations` の行を、出資する側の法人番号と出資される側の法人番号の両方をキーにして並べ (1 行が 2 回入る)、キーで引く (SDB の sstable の `exact()`)。全件 (約 12 万行) の索引は 3.8 MB で、1 社を引く読み取りは 1 回 (約 21 KB。行の最も多い法人の 2,109 行で 74 KB)
 - 日本の法人だけ。米国の会社を足すときは、財務と同じく `country` で分ける
 
+## 野菜 (`/v1/crops/{id}/{country}`)
+
+```
+GET /v1/crops/cabbages/jp?include=imports
+```
+
+- 国ごとに統計が違うので、国をパスに入れる。国をまたぐ値は混ぜない
+- 既定で返すのは、全国の収穫量・消費者物価指数・輸入量の最新の値 (`indicators`) と、同じ年の都道府県ごとの収穫量 (`prefectures`、多い順)。推移や内訳は `include` (`harvest_history`・`seasons`・`consumer_prices`・`cities`・`imports`) で足す。足した項目は、その野菜の統計が無ければ `null`
+- 輸入量の指標は、12 か月そろった最新の年の値。途中の年は `imports.history` にだけ入り、`last_month` で分かる
+- 順位と全国に占める割合は返さない。`prefectures` と `indicators.harvest` から出せる
+- 統計ごとに品目の範囲が違う (例: 輸入のレタスは結球レタスだけ)。貿易統計での呼び名を `imports.item_name` に入れる
+- 索引は画面と同じ `index/crop`。`source` は `queria/e_stat` と、索引を作ったときに読んだバージョン。`tables.py` が `VERSION` に書き、索引の `sourceVersion` になる
+- 野菜を足すときは `index/crop/tables.py` の `CROPS` と `src/crops.ts` の `CROP_IDS` に足す
+
 ## データの読み方
 
 データセットの表は、[SDB](https://github.com/queria-io/static-db-builder) で検索用の索引にして R2 のバケット `profile-index` に置き（本番と stg で共用）、Worker は索引だけを読む (`src/search-index.ts`)。1 つの検索は R2 の読み取り 1 回で終わる。標高 (`queria/elevation`) と境界は地図のタイルで、タイルの位置から直接読めるので索引にしない。標高は data.queria.io の `datasets/queria/elevation/` を、data-gateway へのサービスバインディング (`GATEWAY`、entrypoint は `Internal`) で読む。この入口は同じ Cloudflare アカウントの Worker 用で、トークンなしで公開データを読める。
@@ -215,33 +348,44 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 | 索引 (`index/`) | 元のデータセット | 表と引き方 |
 | --- | --- | --- |
 | `area` | `area_profile` | 市区町村を 5 桁・6 桁のコードで、小地域を 9 桁・11 桁のコードで。人口と世帯数の推移 (`population_history`) を地域コードで |
+| `similar` | `area_profile` | 指標のベクトルのある町丁目を 9 桁・11 桁のコードで、ベクトルの近い順で（指標すべてと、切り口ごと） |
 | `company` | `company_profile` | 法人・財務・出資の関係を法人番号で |
-| `company_page` | `company_profile` | 会社のページをキー (`JP-<法人番号>`・`US-<CIK>`) で、会社の一覧を名前の一部か証券コードの先頭で、上位 100 社の順位を国・指標・業種で |
+| `company_page` | `company_profile` | 会社のページをキー (`JP-<法人番号>`・`US-<CIK>`) で、会社の一覧を名前の一部か証券コードの先頭で、上位 100 社の順位を国・指標・業種で、地域に本社がある上場企業を都道府県か市区町村のコードで（売上高の大きい順に 100 社と全部の数） |
+| `company_data` | `edinet`・`gbizinfo`・`env`・`mhlw` など | 会社の公式サイトと有価証券報告書へのリンク、会社が出てくる表ごとの件数・時点・上位 5 行を法人番号で。元の表は `index/company_data/tables.py` が作る |
+| `company_trends` | `edinet`・`us_filings` | 決算期ごとの業績・財務・現金の動き・投資・従業員・株価の指標、業種の中央値、事業ごとの売上高を国と会社の ID で。元の表は `index/company_trends/tables.py` が作る |
+| `crop` | `e_stat` | 野菜の収穫量の推移・都道府県ごとの収穫量・出回る季節・物価・家計の購入量・輸入を、野菜の ID と国の組 (`cabbages/JP`) で。国 (`JP`) か都道府県 (`JP/10`) で、その地域の野菜の一覧。元の表は `index/crop/tables.py` が作る |
+| `crop_world` | `fao` | 野菜の世界の生産量・国の順位・輸出入の上位を野菜の ID (`cabbages`) で、1 つの国の生産量・収穫面積・収量・輸出入の推移を野菜と国の組 (`cabbages/KR`) で |
+| `disease` | `e_stat`・`mhlw`・`worldbank` | 病気 (ICD-10 の範囲) ごとの患者数・死亡数・健診の割合・処方された薬・都道府県ごとの値・国どうしの比較を、病気の ID・国の組 (`diabetes/JP`) で。国 (`JP`) で病気の一覧。元の表は `index/disease/tables.py` が作る |
+| `fishery_world` | `fao` | 水産物の世界の生産量・国の順位・数えている種を品目の ID (`pacific-saury`) で、1 つの国の漁獲と養殖の推移を品目と国の組 (`pacific-saury/KR`) で |
+| `fishery_forestry` | `e_stat` | 水産物と林産物 (丸太・きのこ) の生産量の推移・都道府県ごとの生産量・漁業と養殖の別や用途ごとの量・物価・家計の購入量を、種類・品目の ID・国の組 (`fishery/pacific-saury/JP`) で。種類と国 (`fishery/JP`) か都道府県 (`fishery/JP/01`) で、その地域の品目の一覧。元の表は `index/fishery_forestry/tables.py` が作る |
+| `policy` | `e_gov`・`kokkai`・`rssystem` | 法令の改正・根拠にする国の事業・国会の発言を法令 ID で、国の事業の予算・支出先・根拠法令・国会の発言を予算事業 ID で。法令と事業の候補を名前の一部で、上位 50 件を順位の種類 (`laws/speeches` など) で。元の表は `index/policy/tables.py` が作る |
+| `facility_page` | `mext`・`nlftp`・`mhlw`・`area_profile`・`reinfolib` など | 学校を学校コードで、駅を駅グループコードで、病院を医療機関コードで。1 件に周辺の人口・地価・災害の想定と近くの施設をまとめる。`lists` は種類と地域ごとの一覧。元の表は `index/facility_page/tables.py` が作る |
 | `us` | `us_filings` | 財務を CIK で |
 | `point` | `point_profile` | 用途地域・洪水・内水・高潮・津波・土砂災害を点で、液状化を 250m メッシュコードで。`coverage` は丸ごと |
 | `metrics` | データセットの説明ファイルの数字の定義 (`metrics` と `annotations.queria.metrics`) | 数字を題と別名の一部で、値を数字と軸の値のキー (`<データセット>.<スキーマ>.<表>.<数字>|<軸の値>|…`) で、数字ごとの値の一覧を数字のキーで |
 
 - `metrics` の元は表ではなく、`dataset-shared` の `scripts/metric_values.py write` が定義から計算した Parquet。`.github/workflows/metrics.yml` (手動) が計算して置く
-- `population_history`・`company_page`・`metrics` は API の応答には使わず、公開の URL (`https://profile-index.queria.io/`) から直接読む画面のために置く
+- `population_history`・`company_page`・`company_data`・`company_trends`・`crop_world`・`disease`・`fishery_world`・`fishery_forestry`・`policy`・`facility_page`・`metrics` は API の応答には使わず、公開の URL (`https://profile-index.queria.io/`) から直接読む画面のために置く
 - コードで引く表は、キーの順に並べた 1 つのファイルにする (SDB の sstable)。どの範囲に何があるかの一覧はバージョンごとに 1 回だけ読んで isolate に覚え、2 回目からは行のある所だけを読む
 - 点で引く表は、多角形を約 1km の区画に切り、区画の番号で分けたファイルにする (SDB の `covers()`)。点の入る区画のファイルを 1 つ読めば、点を含む区域がすべて分かる
 - 索引をデータセットごとに分けるのは、更新の時期が違うため。応答の `source.version` は、索引の元にしたデータセットのバージョン
 - 索引には応答に使う列だけを入れる。列は `src/indicators.ts` と `src/columns.ts` から作るので、指標を足したら索引も作り直す。索引は DECIMAL を持てないので DOUBLE にする
 - 索引の更新は `.github/workflows/index.yml` が毎日行い、データセットが新しくなった分だけ作り直して切り替える。Worker のデプロイは要らない。Worker は 1 分ごとに今のバージョンを確かめ、確かめている間は覚えているバージョンで答える
-- 列や引き方を変えると索引の形 (`src/index-*.generated.ts` の `current`) が変わり、前の形を読む Worker は前の索引を読み続ける。新しい形の索引を先に置いてから Worker をデプロイする
+- 列や引き方を変えると索引の形 (`src/index-*.generated.ts` の `current`) が変わり、前の形を読む Worker は前の索引を読み続ける。新しい形の索引を先に置いてから Worker をデプロイする。PR への push では索引を置かない。列や引き方を変えた PR では、そのブランチで Index を手動で実行すると、まだ無い形の索引だけを作って置く。使用中の索引は切り替わらない。置き忘れは CI の index のジョブが見つける (`index/missing.ts`)
 
 ## Worker
 
 - Cloudflare Workers の 1 本 (queria-profile) で、profile.queria.io で受ける。DuckDB もデータベースも使わない
 - `/v1/*` は API キーを照合してから処理する (`src/api`)。キーは `Authorization: Bearer` で受け (`key` のクエリは Origin を登録したブラウザ用のキーだけ)、照合と回数の上限は queria.io の照合の Worker (`queria-api-keys`) を service binding (`KEYS`) で呼んで決める。無料のキーは 1 分 300 回・1 日 5 万回、Pro のキーは 1 分 3,000 回。キーなしと無効なキーは 401、止めたキーと登録していない Origin は 403、上限を超えると 429 で、どれもデータを読む前に返す。`KEYS` が無いとき (セルフホスト・`pnpm dev`) は照合しない
 - 地点バッチは最初の有効な地点で `point_profile` の索引と `elevation` の一覧をそれぞれ 1 回だけ開き、全地点で共有する。処理中に新しいバージョンに切り替わっても、各データセットの参照バージョンは変わらない。成功した各要素の `source.version` は共通の `point_profile` のバージョンを返す
-- バッチの上限は地域・法人が 100 件、地点が一律 50 件。標高のタイルを同時に展開する量を抑えるため、地点は 2 件ずつ処理する。1 地点の読み取りは、索引・標高・境界の一覧を覚えたあとで、既定で 4〜5 回、全指定で 9 回ほど (用途地域・浸水の種類ごと・土砂災害・液状化が各 1 回と、標高・境界のタイル)。50 地点の全指定でも 450 回ほどで、[Workers Paid の制限](https://developers.cloudflare.com/workers/platform/limits/) の 10,000 回に収まる
+- 索引・標高・境界の読んだ範囲は、拠点の Cache API に 1 日置く (`src/colo.ts`)。使用中のバージョンを指す `current/` は置かない。どのファイルも中身ごとに名前が違うので、索引を切り替えると新しい名前で読み直す。境界タイルも、作り直したら日付の違うファイル名で置く。キャッシュへの書き込みは応答を待たせない
+- バッチの上限は地域・法人が 100 件、地点が一律 50 件。標高のタイルを同時に展開する量を抑えるため、地点は 10 件ずつ処理する。近い地点は同じファイルに入るので、1 つのリクエストの中で同じ範囲の読み取りは 1 回にまとめる (`src/share.ts`)。1 地点の読み取りは、索引・標高・境界の一覧を覚えたあとで、既定で 4〜5 回、全指定で 9 回ほど (用途地域・浸水の種類ごと・土砂災害・液状化が各 1 回と、標高・境界のタイル)。50 地点の全指定でも 450 回ほどで、[Workers Paid の制限](https://developers.cloudflare.com/workers/platform/limits/) の 10,000 回に収まる
 - CORS は全開 (`Access-Control-Allow-Origin: *`)。cookie を読まない
 - area_profile・company_profile は別のリポジトリに置く。列の名前と型を変えるときは、この API の索引も作り直す。point_profile はこの API だけが読むので、このリポジトリの直下に置く
 
 ## 決めたこと
 
-- パスは `/v1/areas/{code}`・`/v1/companies/{legal_entity_number}`・`/v1/points` の 3 本とバッチ、法人の財務 `/v1/companies/{id}/financials`
+- パスは `/v1/areas/{code}`・`/v1/companies/{legal_entity_number}`・`/v1/crops/{id}/{country}`・`/v1/points` とバッチ、法人の財務 `/v1/companies/{id}/financials`
 - 財務は国 (`country`) で ID の種類を分け、パスは増やさない (UD 12/7)
 - 地点の属性は、点を含む区域・メッシュの行を返すだけにする。最寄り駅・避難場所など周りの地点は場所の検索 (places-search) に、地域の統計は `/v1/areas` に置く
 - 値ごとに時点と出典を返す

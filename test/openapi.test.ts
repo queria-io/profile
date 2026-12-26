@@ -12,13 +12,30 @@ describe("仕様書", () => {
     expect(Object.keys(spec.paths).sort()).toEqual([
       "/v1/areas/batch",
       "/v1/areas/{code}",
+      "/v1/areas/{code}/similar",
       "/v1/companies/batch",
       "/v1/companies/{id}/financials",
       "/v1/companies/{legal_entity_number}",
       "/v1/companies/{legal_entity_number}/relations",
+      "/v1/crops/{id}/{country}",
       "/v1/points",
       "/v1/points/batch",
     ]);
+  });
+
+  it("すべての口に、エンティティの種類のタグを 1 つ付ける", async () => {
+    const spec = await (
+      await get("/openapi.json")
+    ).json<{
+      tags: { name: string }[];
+      paths: Record<string, Record<string, { tags: string[] }>>;
+    }>();
+    const names = spec.tags.map((tag) => tag.name);
+    expect(names).toEqual(["地域", "地点", "会社", "野菜"]);
+    for (const operation of Object.values(spec.paths).flatMap((path) => Object.values(path))) {
+      expect(operation.tags).toHaveLength(1);
+      expect(names).toContain(operation.tags[0]);
+    }
   });
 
   it("地点の属性の使い方の注意を、全体の説明と /v1/points の説明に書く", async () => {

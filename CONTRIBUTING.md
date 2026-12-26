@@ -25,7 +25,7 @@ curl "http://localhost:8787/v1/points?lat=35.6812&lng=139.7671"
 
 ## 索引（`index/`）
 
-API は、データセットの表を [SDB](https://github.com/queria-io/static-db-builder) で索引にしたものを読みます。索引は `area`・`company`・`company_page`・`us`・`point` の 5 つで、設定は `index/<名前>/sdb.config.ts` にあります。
+API は、データセットの表を [SDB](https://github.com/queria-io/static-db-builder) で索引にしたものを読みます。索引は `area`・`similar`・`company`・`company_page`・`company_data`・`crop`・`us`・`point` の 8 つで、設定は `index/<名前>/sdb.config.ts` にあります。
 
 ```bash
 cd index/us

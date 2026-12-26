@@ -1,5 +1,7 @@
 $schema: https://tabledoc.queria.io/schemas/table/v1.json
-title: 収録している地域
+title:
+  ja: 収録している地域
+  en: Areas covered
 description: |-
   区域のデータを収録している地域の一覧です。区域の表に行が無い地点が「区域の外」か「収録していない地域」かを、この表で分けます。
 

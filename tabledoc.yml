@@ -1,8 +1,10 @@
 $schema: https://tabledoc.queria.io/schemas/dataset/v1.json
 name: point_profile
-title: 地点カルテ
+title:
+  ja: 地点カルテ
+  en: Point profiles
 description: |-
-  座標から、その地点の用途地域・浸水想定区域（洪水・内水・高潮・津波）・土砂災害警戒区域・液状化の傾向を引くための索引です。区域の多角形を 3 次メッシュ（1km）で切り分け、メッシュコードの順に並べています。Queria のプロファイル API（profile.queria.io の /v1/points）がこのテーブルを読みます。
+  座標から、その地点の用途地域・浸水想定区域（洪水・内水・高潮・津波）・洪水の浸水継続時間・家屋倒壊等氾濫想定区域・土砂災害警戒区域・液状化の傾向を引くための索引です。区域の多角形を 3 次メッシュ（1km）で切り分け、メッシュコードの順に並べています。Queria のプロファイル API（profile.queria.io の /v1/points）がこのテーブルを読みます。
 
   - 値は元のテーブルのまま持ちます。区域は 3 次メッシュの境界で切っているので、1 つの区域が複数の行に分かれます。面積や区域の数を数えるときは元のテーブルを使ってください
   - 範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません
@@ -41,6 +43,8 @@ spatial_coverage: [JP]
 update_frequency: monthly
 schemas:
   - name: main
-    title: メイン
+    title:
+      ja: メイン
+      en: Main
 
 synonyms: [地点カルテ, ハザード, 地点の属性, 用途地域 判定]
