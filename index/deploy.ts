@@ -1,6 +1,6 @@
-// 索引を作り直して R2 に置く: node index/deploy.ts <area|similar|company|company_page|company_data|company_trends|crop|crop_world|fishery_forestry|policy|facility_page|us|point>
+// 索引を作り直して R2 に置く: node index/deploy.ts <area|similar|company|company_page|company_data|company_trends|crop|crop_world|disease|fishery_world|fishery_forestry|policy|facility_page|us|point>
 // 使っている索引がデータセットの最新のバージョンなら何もしない。
-// tables.py があるもの (company_data・company_trends・crop・fishery_forestry・policy・facility_page) は多くの表から作るので、毎回作り直す (元の表は TABLES_DIR にある)
+// tables.py があるもの (company_data・company_trends・crop・disease・fishery_forestry・policy・facility_page) は多くの表から作るので、毎回作り直す (元の表は TABLES_DIR にある)
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
@@ -12,6 +12,7 @@ const DATASETS = {
   company: "company_profile",
   company_page: "company_profile",
   crop_world: "fao",
+  fishery_world: "fao",
   us: "us_filings",
   point: "point_profile",
 };
@@ -20,6 +21,7 @@ const FROM_TABLES = [
   "company_data",
   "company_trends",
   "crop",
+  "disease",
   "fishery_forestry",
   "policy",
   "facility_page",
