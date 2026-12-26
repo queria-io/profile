@@ -45,7 +45,7 @@ DISEASES = [
         ("heart", "高血圧による心疾患", "Hypertensive heart disease", ["I11"]),
         ("kidney", "高血圧による腎疾患", "Hypertensive kidney disease", ["I12-I13"]),
         ("secondary", "二次性高血圧（ほかの病気によるもの）", "Secondary hypertension", ["I15"]),
-    ], others=["高血圧症", "高血圧性疾患"], rate="高血圧性疾患", cause=["Se15", "Se152017"], ssds_deaths="I9104",
+    ], others=["高血圧症"], rate="高血圧性疾患", cause=["Se15", "Se152017"], ssds_deaths="I9104",
         ssds_patients=("I8202024", "I8202014"),
         checkup=("収縮期血圧", ["140以上160未満", "160以上180未満", "180以上"]), drugs=["214", "217"]),
     disease("dyslipidemia", "脂質異常症", "Dyslipidemia", ["E78-E78"], [
@@ -81,7 +81,7 @@ DISEASES = [
         ("hemorrhage", "脳内出血", "Intracerebral hemorrhage", ["I61"]),
         ("subarachnoid", "くも膜下出血", "Subarachnoid hemorrhage", ["I60"]),
         ("sequelae", "後遺症", "Aftereffects", ["I69"]),
-    ], others=["脳卒中", "脳血管疾患"], rate="脳血管疾患", cause=["Se21"], ssds_deaths="I9106",
+    ], rate="脳血管疾患", cause=["Se21"], ssds_deaths="I9106",
         ssds_patients=("I8202026", "I8202016")),
     disease("pneumonia", "肺炎", "Pneumonia", ["J12-J18"], [
         ("viral", "ウイルスによる肺炎", "Viral", ["J12"]),
@@ -93,7 +93,7 @@ DISEASES = [
         ("chronic", "慢性腎臓病", "Chronic kidney disease", ["N18"]),
         ("acute", "急性腎障害", "Acute kidney injury", ["N17"]),
         ("unspecified", "種類の記載がない腎不全", "Unspecified", ["N19"]),
-    ], others=["腎不全", "慢性腎臓病", "CKD"], cause=["Se30"],
+    ], others=["CKD"], cause=["Se30"],
         checkup=("eGFR", ["45以上60未満", "30以上45未満", "30未満"])),
     disease("liver-disease", "肝疾患", "Liver disease", ["K70-K77"], [
         ("cirrhosis", "肝硬変・肝線維症", "Cirrhosis and fibrosis", ["K74"]),
@@ -105,7 +105,7 @@ DISEASES = [
         ("depression", "うつ病", "Depression", ["F32-F33"]),
         ("bipolar", "双極性障害", "Bipolar disorder", ["F31"]),
         ("persistent", "長く続く気分の障害", "Persistent mood disorders", ["F34"]),
-    ], others=["うつ病", "双極性障害", "躁うつ病", "気分障害"], rate="気分［感情］障害（躁うつ病を含む）"),
+    ], others=["躁うつ病", "気分障害"], rate="気分［感情］障害（躁うつ病を含む）"),
     disease("tuberculosis", "結核", "Tuberculosis", ["A15-A19"], [
         ("respiratory", "肺などの呼吸器", "Respiratory", ["A15-A16"]),
     ], cause=["Se01"], ssds_deaths="I9113"),
