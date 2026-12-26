@@ -15,7 +15,7 @@ const env = {
 export default async () => {
   await rm(INDEX_DIR, { recursive: true, force: true });
   await Promise.all(
-    ["area", "similar", "company", "us", "point", "crop"].map((name) =>
+    ["area", "similar", "similar_world", "company", "us", "point", "crop"].map((name) =>
       promisify(execFile)(join(ROOT, "node_modules/.bin/sdb"), ["deploy"], {
         cwd: join(ROOT, "index", name),
         env,

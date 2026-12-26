@@ -8,6 +8,9 @@ const ATTRIBUTION = {
   "queria/area_profile": [
     "出典：「国勢調査」（総務省統計局、令和2年・令和7年）、「住民基本台帳人口移動報告」（総務省統計局）、「住民基本台帳に基づく人口、人口動態及び世帯数調査」（総務省）、「人口動態統計」「医療施設調査」（厚生労働省）、「地方財政状況調査」（総務省）、「経済センサス‐活動調査」（総務省・経済産業省、令和3年）、「日本の地域別将来推計人口（令和5年推計）」（国立社会保障・人口問題研究所）、「国土数値情報 駅別乗降客数データ」（国土交通省）、Overture Maps Foundation の Places、「不動産情報ライブラリ」（国土交通省）、「アドレス・ベース・レジストリ」（デジタル庁）を Queria が加工して作成",
   ],
+  "queria/world_area_profile": [
+    "出典：「国勢調査」（総務省統計局、令和2年）、U.S. Census Bureau「American Community Survey 5-Year Estimates, 2020–2024」「Cartographic Boundary Files, 2024」、Overture Maps Foundation の Places を Queria が加工して作成。米国国勢調査局が作成・承認したものではありません",
+  ],
   "queria/company_profile": [
     "出典：国税庁法人番号公表サイト（国税庁）（https://www.houjin-bangou.nta.go.jp/）のデータを Queria が加工して作成",
     "出典：gBizINFO、EDINET、調達ポータル、女性の活躍推進企業データベースの公開データを Queria が加工して作成",
