@@ -366,7 +366,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 - 索引をデータセットごとに分けるのは、更新の時期が違うため。応答の `source.version` は、索引の元にしたデータセットのバージョン
 - 索引には応答に使う列だけを入れる。列は `src/indicators.ts` と `src/columns.ts` から作るので、指標を足したら索引も作り直す。索引は DECIMAL を持てないので DOUBLE にする
 - 索引の更新は `.github/workflows/index.yml` が毎日行い、データセットが新しくなった分だけ作り直して切り替える。Worker のデプロイは要らない。Worker は 1 分ごとに今のバージョンを確かめ、確かめている間は覚えているバージョンで答える
-- 列や引き方を変えると索引の形 (`src/index-*.generated.ts` の `current`) が変わり、前の形を読む Worker は前の索引を読み続ける。新しい形の索引を先に置いてから Worker をデプロイする
+- 列や引き方を変えると索引の形 (`src/index-*.generated.ts` の `current`) が変わり、前の形を読む Worker は前の索引を読み続ける。新しい形の索引を先に置いてから Worker をデプロイする。PR への push では索引を置かない。列や引き方を変えた PR では、そのブランチで Index を手動で実行すると、まだ無い形の索引だけを作って置く。使用中の索引は切り替わらない。置き忘れは CI の index のジョブが見つける (`index/missing.ts`)
 
 ## Worker
 
