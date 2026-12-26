@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [area, similar, company, company_page, company_data, crop, us, point]
+        name: [area, similar, company, company_page, company_data, crop, policy, us, point]
     steps:
       # 地点の索引は一時ファイルに 55GB ほど使う
       - if: matrix.name == 'point'
@@ -42,9 +42,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # tables.py がある索引は、元の表をいくつもの表から作る
-      - if: matrix.name == 'company_data' || matrix.name == 'crop'
+      - if: contains(fromJSON('["company_data", "crop", "policy"]'), matrix.name)
         uses: astral-sh/setup-uv@v7
-      - if: matrix.name == 'company_data' || matrix.name == 'crop'
+      - if: contains(fromJSON('["company_data", "crop", "policy"]'), matrix.name)
         run: uv run index/${{ matrix.name }}/tables.py "$TABLES_DIR"
         env:
           TABLES_DIR: ${{ runner.temp }}/tables
