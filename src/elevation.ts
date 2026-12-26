@@ -4,6 +4,7 @@
 import { PMTiles, ResolvedValueCache, type Source, zxyToTileId } from "pmtiles";
 
 import { readAll, type ReadLog } from "./parquet";
+import type { Share } from "./share";
 import { filesOf, type Index } from "./source";
 import { elevationOf, pixelRgb, type Rgb, terrainOf, TILE_SIZE } from "./png";
 
@@ -11,14 +12,16 @@ const ZOOM = 14;
 
 type Part = { archive: string; key: string; first: number; last: number };
 
-const sourceOf = (index: Index, key: string, log: ReadLog): Source => ({
+const sourceOf = (index: Index, key: string, log: ReadLog, share: Share<ArrayBuffer>): Source => ({
   getKey: () => key,
-  getBytes: async (offset, length) => {
-    const data = await index.store.range(key, offset, length);
-    log.reads += 1;
-    log.bytes += data.byteLength;
-    return { data };
-  },
+  getBytes: async (offset, length) => ({
+    data: await share(`${key}:${offset}-${length}`, async () => {
+      const data = await index.store.range(key, offset, length);
+      log.reads += 1;
+      log.bytes += data.byteLength;
+      return data;
+    }),
+  }),
 });
 
 // 一覧は 10 行ほどなので、バージョンごとに 1 回読む。PMTiles のディレクトリもここに覚える
@@ -65,6 +68,7 @@ const readerOf =
     lng: number,
     lat: number,
     log: ReadLog,
+    share: Share<ArrayBuffer>,
   ): Promise<{ value: T | null; covered: boolean }> => {
     const { x, y } = pixelOf(lng, lat);
     const [tx, ty] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
@@ -74,7 +78,11 @@ const readerOf =
     );
     if (!part) return { value: null, covered: false };
     // ディレクトリだけを共有し、読み取りは今回のリクエストに計上する。
-    const tile = await new PMTiles(sourceOf(index, part.key, log), cache).getZxy(ZOOM, tx, ty);
+    const tile = await new PMTiles(sourceOf(index, part.key, log, share), cache).getZxy(
+      ZOOM,
+      tx,
+      ty,
+    );
     if (!tile) return { value: null, covered: false };
     const rgb = await pixelRgb(new Uint8Array(tile.data), x % TILE_SIZE, y % TILE_SIZE);
     return { value: valueOf(rgb), covered: true };

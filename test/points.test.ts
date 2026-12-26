@@ -89,7 +89,33 @@ describe("地点", () => {
     },
   );
 
-  it("2 地点ずつ処理する間に main が進んでも、地点と標高の索引をバッチ内で固定する", async () => {
+  it("1 つのリクエストの中で同じファイルを 2 度読まない", async () => {
+    const read = vi.fn<(key: string) => void>();
+    const counted = (bucket: R2Bucket) =>
+      new Proxy(bucket, {
+        get: (target, name) =>
+          name === "get"
+            ? (key: string, options?: R2GetOptions) => {
+                read(JSON.stringify([key, options?.range]));
+                return target.get(key, options);
+              }
+            : Reflect.get(target, name),
+      });
+    const log = { reads: 0, bytes: 0 };
+    const sources = pointSources(
+      { ...env, INDEX: counted(env.INDEX), ASSETS: counted(env.ASSETS) },
+      log,
+    );
+    const include = new Set(["storm_surge", "landslide", "terrain"]);
+    const found = await Promise.all(
+      Array.from({ length: 10 }, () => findPoint(sources, 139.831455, 35.679165, log, include)),
+    );
+    const keys = read.mock.calls.map(([key]) => key);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(new Set(found.map((p) => JSON.stringify(p))).size).toBe(1);
+  });
+
+  it("分けて処理する間に main が進んでも、地点と標高の索引をバッチ内で固定する", async () => {
     const [openPoint, loadIndex] = [searchIndex.openPoint, source.loadIndex];
     let opened = 0;
     let loaded = 0;
@@ -105,12 +131,12 @@ describe("地点", () => {
     const heights = vi.spyOn(elevation, "elevationAt");
     try {
       for (const version of [1, 2]) {
-        const response = await batch(5);
+        const response = await batch(12);
         expect(response.status).toBe(200);
         const { results } = await response.json<{ results: Point[] }>();
-        expect(results.map((r) => r.source.version)).toEqual(Array(5).fill(`point@${version}`));
+        expect(results.map((r) => r.source.version)).toEqual(Array(12).fill(`point@${version}`));
         expect(heights.mock.calls.map(([index]) => index.version)).toEqual(
-          Array(5).fill(`elevation@${version}`),
+          Array(12).fill(`elevation@${version}`),
         );
         heights.mockClear();
       }
