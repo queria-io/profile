@@ -9,7 +9,7 @@ ID を渡すと、そのエンティティ (地域・会社・野菜) の数字�
 | --- | --- | --- |
 | `GET /v1/areas/{code}` | 市区町村コード (5 桁)・全国地方公共団体コード (6 桁)・小地域コード (9 桁・11 桁) | `queria/area_profile` の `profile.indicators_by_city` か `profile.indicators_by_small_area` の 1 行 |
 | `POST /v1/areas/batch` | 上と同じコードを 100 件まで | 同じ形の配列 |
-| `GET /v1/areas/{code}/similar?by=&limit=` | 小地域コード (9 桁・11 桁) | 指標の組が近い町丁目を、近い順に。`by` で切り口を選べる。下の「似た町丁目」を参照 |
+| `GET /v1/areas/{code}/similar?by=&country=&limit=` | 小地域コード (9 桁・11 桁) | 指標の組が近い町丁目を、近い順に。`by` で切り口を、`country` で探す国を選べる。下の「似た町丁目」を参照 |
 | `GET /v1/companies/{legal_entity_number}` | 法人番号 (13 桁) | `queria/company_profile` の `profile.companies` の 1 行 |
 | `POST /v1/companies/batch` | 法人番号を 100 件まで | 同じ形の配列 |
 | `GET /v1/companies/{id}/financials?country=&as_of=` | 会社の ID (`country` が JP なら法人番号、US なら CIK) と時点 | JP は `queria/company_profile` の `profile.financials`、US は `queria/us_filings` の `filings.company_financial_history` の、時点で公表済みだった行 |
@@ -143,6 +143,7 @@ ID を渡すと、そのエンティティ (地域・会社・野菜) の数字�
 ```
 GET /v1/areas/13101008002/similar?limit=5
 GET /v1/areas/13101008002/similar?by=shops
+GET /v1/areas/13101008002/similar?country=US
 ```
 
 ```json
@@ -160,6 +161,7 @@ GET /v1/areas/13101008002/similar?by=shops
 
 - `code` は小地域コード (9 桁・11 桁) だけを受ける。市区町村どうしの比較は、指標の組を別に決めてから足す
 - `by` は比べる切り口 (`people`・`shops`・`access`)。指定しないと 11 個の指標すべてで比べる。下の「切り口」を参照
+- `country` は探す国 (`JP`・`US`)。既定は `JP`。下の「ほかの国から探す」を参照
 - `limit` は返す件数。既定 10、上限 20
 - `results` は近い順。渡した町丁目そのものは含めない。`area` は `/v1/areas/{code}` の `area` と同じ形で、指標が要るときは `/v1/areas/batch` に `code` を渡して取る
 - `distance` は 0 以上で、小さいほど近い。下の指標を並べたベクトルどうしの直線距離。同じバージョン・同じ切り口の中で大小を比べるための値で、バージョンや切り口をまたいで比べない。`by` を指定しないとき、一番近い町丁目までの距離は、半分の町丁目で 0.62 以下、9 割で 1.04 以下、99% で 1.77 以下。人口の少ない繁華街やオフィス街の町丁目は近い相手がおらず、距離が 2 を超えることがある。距離で切る引数は置かず、切るかどうかは呼ぶ側が決める
@@ -196,12 +198,30 @@ GET /v1/areas/13101008002/similar?by=shops
 - 一番近い町丁目までの距離 (半分・9 割・99% の町丁目がこの値以下) は、`people` で 0.06・0.14・0.37、`shops` で 0.02・0.12・0.29、`access` で 0.01・0.05・0.13。指標の数が少ないほど小さくなる
 - 飲食店・食料品店・小売店が 1 つも無い町丁目は約 4.5 万件 (27%) ある。`shops` にこの町丁目を渡すと、同じく店が無く、人口密度の近い町丁目が返る。人口密度は整数なので `distance` が 0 で並ぶ町丁目が多く、同じ距離の中では小地域コードの順になる
 
+### ほかの国から探す (`country`)
+
+`country=US` を指定すると、米国の地域 (国勢調査の block group、約 24 万件) だけから近い順に返す。
+
+```json
+{
+  "area": { "code": "060750615022", "level": "block_group", "name": "San Francisco city, California", "country": "US", "latitude": 37.781584, "longitude": -122.39396 },
+  "distance": 0.839
+}
+```
+
+- 日本と米国を混ぜて返さない。混ぜると、日本の町丁目の上位 10 件のうち米国は約 7% しか入らず、海外の候補を探せない
+- 比べる指標は、日本と米国で同じ数え方をした 10 個。`by` なしの 11 個から医療・福祉の施設を除いたもので、Overture に載る割合が両国で大きく違うため。両国の地域をまとめて標準化するので、`country` なしの `distance` とは比べられない
+- 一番近い相手までの距離 (半分・9 割の町丁目がこの値以下) は、`by` なしで 0.74・1.29、`people` で 0.07・0.15、`shops` で 0.03・0.16、`access` で 0.01・0.06
+- 米国の区画には町の名前が無いので、`name` は国勢調査局の市や町 (place) と州の名前にする。市や町の外の地域は郡の名前。同じ市の地域は同じ名前になるため、場所は `latitude`・`longitude` (地域の中の点) で示す
+- 渡せるのは日本の小地域コードだけ。駅まで 10 km を超える町丁目も対象になる
+
 ### データと読み方
 
 - ベクトルは API で計算しない。`queria/area_profile` の `profile.small_area_features` (町丁目コードと実数のリスト、対象の町丁目だけ) が持つ
 - 索引は `index/similar`。`profile.small_area_features` に、応答の `area` に要る列を `profile.indicators_by_small_area` から足した表 `similar_areas` で、町丁目コードで引く検索 (sstable) とベクトルの検索 (SDB の `static-db-builder/engine/vector` の `nearest()`、距離は `euclidean`) を持つ。地域の指標の索引 (`index/area`) とは別にして、片方の列を変えてももう片方を作り直さずに済むようにする
 - 切り口ごとに、ベクトルをその切り口の指標だけにした表 `similar_people`・`similar_shops`・`similar_access` を持つ。切り口と指標の対応は `src/columns.ts` の `SIMILAR_BY` だけに書き、索引の設定と Worker の両方が読む
 - Worker は渡された町丁目の行を引いてベクトルを取り、全件のベクトル (`by` なしで約 7.5 MB、`by` ありで約 2〜3 MB。切り口とバージョンごとに 1 回読む) と比べる。近似はしない。ベクトルの無い町丁目は、`index/area` で存在だけを確かめる
+- `country=US` のベクトルは `queria/world_area_profile` の `profile.small_area_features`。索引は `index/similar_world` で、日本の町丁目のベクトルをコードで引く表 `towns` と、米国の地域を切り口ごとに分けた表 `us`・`us_people`・`us_shops`・`us_access` を持つ。町丁目の名前は `index/area` から引く。国を足すときは表を足す
 - 実測 (Node.js、手元のファイル): 169,482 件で索引は 37.5 MB。Workers と R2 では未計測
 
 ## 地点の追加項目: 浸水継続時間・家屋倒壊等氾濫想定区域・比高・傾斜
@@ -349,6 +369,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 | --- | --- | --- |
 | `area` | `area_profile` | 市区町村を 5 桁・6 桁のコードで、小地域を 9 桁・11 桁のコードで。人口と世帯数の推移 (`population_history`) を地域コードで |
 | `similar` | `area_profile` | 指標のベクトルのある町丁目を 9 桁・11 桁のコードで、ベクトルの近い順で（指標すべてと、切り口ごと） |
+| `similar_world` | `world_area_profile` | 日本の町丁目のベクトルを小地域コードで、米国の地域をベクトルの近い順で（指標すべてと、切り口ごと） |
 | `company` | `company_profile` | 法人・財務・出資の関係を法人番号で |
 | `company_page` | `company_profile` | 会社のページをキー (`JP-<法人番号>`・`US-<CIK>`) で、会社の一覧を名前の一部か証券コードの先頭で、上位 100 社の順位を国・指標・業種で、地域に本社がある上場企業を都道府県か市区町村のコードで（売上高の大きい順に 100 社と全部の数） |
 | `company_data` | `edinet`・`gbizinfo`・`env`・`mhlw` など | 会社の公式サイトと有価証券報告書へのリンク、会社が出てくる表ごとの件数・時点・上位 5 行を法人番号で。元の表は `index/company_data/tables.py` が作る |

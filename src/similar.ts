@@ -1,12 +1,13 @@
 // Towns whose indicators are close to those of a town (/v1/areas/{code}/similar).
 // The dataset holds one vector of standardized indicators per town. The API compares the vector of
 // the town with every other vector and returns the nearest towns. With `by`, it compares only the
-// indicators of one aspect. It calculates no indicator (DESIGN.md)
+// indicators of one aspect. With `country`, it compares with the areas of that country, from a second
+// dataset that counts the indicators of every country in the same way. It calculates no indicator (DESIGN.md)
 import { type Source, sourceOf } from "./attribution";
-import { SIMILAR_BY } from "./columns";
+import { SIMILAR_BY, SIMILAR_WORLD_BY } from "./columns";
 import { text } from "./indicators";
 import type { Area } from "./profile";
-import type { AreaIndex, SimilarIndex } from "./search-index";
+import type { AreaIndex, SimilarIndex, SimilarWorldIndex } from "./search-index";
 
 type Row = Record<string, unknown>;
 
@@ -17,9 +18,25 @@ export const MAX_LIMIT = 20;
 export type By = keyof typeof SIMILAR_BY;
 export const BY = Object.keys(SIMILAR_BY).filter((k): k is By => k in SIMILAR_BY);
 
+/** The countries to look for similar areas in. JP compares towns of Japan with each other */
+export const COUNTRIES = ["JP", "US"] as const;
+export type Country = (typeof COUNTRIES)[number];
+
+export type Request = { limit: number; by: By | null; country: Country };
+
+/** An area of a country other than Japan */
+export type WorldArea = {
+  code: string;
+  level: "block_group";
+  name: string;
+  country: Exclude<Country, "JP">;
+  latitude: number;
+  longitude: number;
+};
+
 export type Similar = {
   area: Area["area"];
-  results: { area: Area["area"]; distance: number }[];
+  results: { area: Area["area"] | WorldArea; distance: number }[];
   source: Source;
 };
 
@@ -27,12 +44,13 @@ export type Failure = { error: { code: "invalid_request" | "not_found"; message:
 
 const invalid = (message: string): Failure => ({ error: { code: "invalid_request", message } });
 
-/** Checks the path and the query before reading. The limit and the aspect, or the problem */
+/** Checks the path and the query before reading. The request, or the problem */
 export const checkRequest = (
   code: string,
   limit: string | null,
   by: string | null,
-): { limit: number; by: By | null } | Failure => {
+  country: string | null,
+): Request | Failure => {
   if (!/^(\d{9}|\d{11})$/.test(code))
     return invalid("code must be a small area code of 9 or 11 digits");
   const n = limit === null ? DEFAULT_LIMIT : Number(limit);
@@ -41,7 +59,9 @@ export const checkRequest = (
   }
   const aspect = by === null ? null : BY.find((k) => k === by);
   if (aspect === undefined) return invalid(`by must be one of ${BY.join(", ")}`);
-  return { limit: n, by: aspect };
+  const place = country === null ? "JP" : COUNTRIES.find((k) => k === country.toUpperCase());
+  if (place === undefined) return invalid(`country must be ${COUNTRIES.join(" or ")}`);
+  return { limit: n, by: aspect, country: place };
 };
 
 const area = (row: Row): Area["area"] => ({
@@ -55,6 +75,20 @@ const area = (row: Row): Area["area"] => ({
 
 const numbers = (v: unknown): number[] =>
   Array.isArray(v) ? v.filter((x): x is number => typeof x === "number") : [];
+
+const rounded = (distance: number) => Math.round(distance * 1000) / 1000;
+
+/** The town when it has no vector: no results if it exists */
+const withoutVector = async (
+  { db }: AreaIndex,
+  code: string,
+  source: Source,
+): Promise<Similar | Failure> => {
+  const [row]: Row[] = await db.small_areas.byCode(code);
+  return row
+    ? { area: area(row), results: [], source }
+    : { error: { code: "not_found", message: "No area has this code" } };
+};
 
 /** The search that compares the indicators of the aspect, and the numbers of the town it takes */
 const searchOf = ({ db }: SimilarIndex, features: number[], by: By | null) =>
@@ -74,16 +108,11 @@ export const findSimilar = async (
   similar: SimilarIndex,
   areas: () => Promise<AreaIndex>,
   code: string,
-  { limit, by }: { limit: number; by: By | null },
+  { limit, by }: Pick<Request, "limit" | "by">,
 ): Promise<Similar | Failure> => {
   const source = sourceOf("queria/area_profile", similar.version);
   const [own]: Row[] = await similar.db.similar_areas.byCode(code);
-  if (!own) {
-    const [row]: Row[] = await (await areas()).db.small_areas.byCode(code);
-    return row
-      ? { area: area(row), results: [], source }
-      : { error: { code: "not_found", message: "No area has this code" } };
-  }
+  if (!own) return withoutVector(await areas(), code, source);
   const { nearest, vector } = searchOf(similar, numbers(own.features), by);
   const hits = await nearest(vector, { limit: limit + 1 });
   return {
@@ -91,7 +120,43 @@ export const findSimilar = async (
     results: hits
       .filter((hit) => hit.row.key_code !== code)
       .slice(0, limit)
-      .map((hit) => ({ area: area(hit.row), distance: Math.round(hit.distance * 1000) / 1000 })),
+      .map((hit) => ({ area: area(hit.row), distance: rounded(hit.distance) })),
     source,
+  };
+};
+
+/** The nearest areas of the United States, nearest first. A town with no vector gets no results */
+export const findSimilarInUs = async (
+  { db, version }: SimilarWorldIndex,
+  areas: AreaIndex,
+  code: string,
+  { limit, by }: Pick<Request, "limit" | "by">,
+): Promise<Similar | Failure> => {
+  const source = sourceOf("queria/world_area_profile", version);
+  const [[own], found] = await Promise.all([
+    db.towns.byCode(code),
+    withoutVector(areas, code, source),
+  ]);
+  if ("error" in found || !own) return found;
+  const features = numbers(own.features);
+  const hits = await (by === null
+    ? db.us.nearest(features, { limit })
+    : { people: db.us_people, shops: db.us_shops, access: db.us_access }[by].nearest(
+        SIMILAR_WORLD_BY[by].map((i) => features[i]),
+        { limit },
+      ));
+  return {
+    ...found,
+    results: hits.map(({ row, distance }) => ({
+      area: {
+        code: row.area_code,
+        level: "block_group",
+        name: row.name,
+        country: "US",
+        latitude: row.latitude,
+        longitude: row.longitude,
+      },
+      distance: rounded(distance),
+    })),
   };
 };
