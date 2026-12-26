@@ -59,6 +59,9 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 const POINT_KEYS = ["latitude", "longitude"];
 
+/** 地点のバッチで同時に処理する地点の数 */
+const POINTS_AT_ONCE = 10;
+
 /** 本文の JSON の `name` の配列。無ければ invalid_request */
 const listIn = async (c: C, name: "points" | "codes", shape: string) => {
   rejectUnknown(new URL(c.req.url).searchParams, []);
@@ -141,11 +144,11 @@ app.post("/v1/points/batch", async (c) => {
     if (isObject(point)) rejectUnknown(point, POINT_KEYS);
   }
   let sources: ReturnType<typeof pointSources> | undefined;
-  // 浸水の多角形を全地点分同時に展開しないよう、2 地点ずつ処理する。
+  // 標高のタイルと浸水の多角形を全地点分同時に展開しないよう、数を決めて処理する
   const results = [];
-  for (let i = 0; i < list.length; i += 2) {
-    const pair = await Promise.all(
-      list.slice(i, i + 2).map((point) => {
+  for (let i = 0; i < list.length; i += POINTS_AT_ONCE) {
+    const found = await Promise.all(
+      list.slice(i, i + POINTS_AT_ONCE).map((point) => {
         const p = isObject(point) ? coordinates(point.latitude, point.longitude) : null;
         if (!p) return { point, error: { code: "invalid_request", message: INVALID_POINT } };
         // 1 点の読み出しの失敗で、ほかの点の結果まで 500 にしない
@@ -158,7 +161,7 @@ app.post("/v1/points/batch", async (c) => {
         );
       }),
     );
-    results.push(...pair);
+    results.push(...found);
   }
   return c.json({ results });
 });
