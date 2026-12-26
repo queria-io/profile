@@ -1,8 +1,8 @@
-// 座標から、その地点の属性 (用途地域・浸水・土砂災害・液状化・標高) を引いて応答の形にする (DESIGN.md)。
+// 座標から、その地点の属性 (用途地域・浸水・土砂災害・液状化・標高・傾斜と比高) を引いて応答の形にする (DESIGN.md)。
 // 値は point_profile の、点を含む区域・メッシュの行をそのまま返し、ここでは計算しない。重なる浸水の区域から最も深いものを選ぶだけ
 import { sourceOf } from "./attribution";
 import { type Areas, resolveAreas } from "./boundary";
-import { elevationAt } from "./elevation";
+import { elevationAt, terrainAt } from "./elevation";
 import { mesh4Code } from "./mesh";
 import type { ReadLog } from "./parquet";
 import { EXTRA_HAZARDS } from "./point-options";
@@ -38,6 +38,7 @@ const SOURCES = {
   landslide: "nlftp.hazard.landslide_hazard_areas",
   liquefaction: "reinfolib.disaster.liquefaction_tendency_by_mesh_250m",
   elevation: "elevation.main.tiles",
+  terrain: "elevation.main.tiles",
 } as const;
 
 type Hazard = "flood" | (typeof EXTRA_HAZARDS)[number];
@@ -218,11 +219,12 @@ export const findPoint = async (
   include: ReadonlySet<string>,
 ) => {
   const hazards: Hazard[] = ["flood", ...EXTRA_HAZARDS.filter((h) => include.has(h))];
-  const [{ version }, coverage, areas, elevation, found] = await Promise.all([
+  const [{ version }, coverage, areas, elevation, terrain, found] = await Promise.all([
     sources.index,
     sources.coverage,
     resolveAreas(sources.boundaries, sources.boundaryKey, lng, lat, log),
     sources.elevation.then((i) => elevationAt(i, lng, lat, log)),
+    include.has("terrain") ? sources.elevation.then((i) => terrainAt(i, lng, lat, log)) : undefined,
     sources.index.then((index) => lookup(index, hazards, include, lng, lat)),
   ]);
   const { zones, durations, collapses, liquefaction } = found;
@@ -315,6 +317,7 @@ export const findPoint = async (
       as_of: null,
       source: SOURCES.elevation,
     },
+    ...(terrain && { terrain: { ...terrain, as_of: null, source: SOURCES.terrain } }),
     source: sourceOf("queria/point_profile", version),
   };
 };

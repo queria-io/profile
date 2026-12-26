@@ -1,17 +1,15 @@
-// 地点の標高。Queria の elevation データセット (国土地理院の標高タイル DEM10B、ズーム 14 の約 10m の画素) の、
-// 点を含む画素の値をそのまま返す。補間しない (DESIGN.md)。アーカイブは 2GB ずつのファイルに分かれていて、
-// 一覧 (main.tiles) のタイル ID の範囲で読むファイルを決める
+// 地点の標高と、傾斜・比高。Queria の elevation データセットの標高タイル (国土地理院の DEM10B、ズーム 14 の約 10m の画素) と、
+// そこから計算した地形タイルの、点を含む画素の値をそのまま返す。補間しない (DESIGN.md)。アーカイブは 2GB ずつのファイルに
+// 分かれていて、一覧 (main.tiles) のタイル ID の範囲で読むファイルを決める
 import { PMTiles, ResolvedValueCache, type Source, zxyToTileId } from "pmtiles";
 
 import { readAll, type ReadLog } from "./parquet";
 import { filesOf, type Index } from "./source";
-import { decodeTile, TILE_SIZE } from "./png";
+import { elevationOf, pixelRgb, type Rgb, terrainOf, TILE_SIZE } from "./png";
 
 const ZOOM = 14;
-/** DEM10B のアーカイブの名前 (main.tiles の name) */
-const ARCHIVE = "dem10b";
 
-type Part = { key: string; first: number; last: number };
+type Part = { archive: string; key: string; first: number; last: number };
 
 const sourceOf = (index: Index, key: string, log: ReadLog): Source => ({
   getKey: () => key,
@@ -23,7 +21,7 @@ const sourceOf = (index: Index, key: string, log: ReadLog): Source => ({
   },
 });
 
-// 一覧は 5 行ほどなので、バージョンごとに 1 回読む。PMTiles のディレクトリもここに覚える
+// 一覧は 10 行ほどなので、バージョンごとに 1 回読む。PMTiles のディレクトリもここに覚える
 const cache = new ResolvedValueCache(25, undefined);
 const parts = new Map<string, Promise<Part[]>>();
 
@@ -33,14 +31,12 @@ const partsOf = (index: Index, log: ReadLog): Promise<Part[]> => {
   const loaded = Promise.all(
     filesOf(index, "main.tiles").map((ref) => readAll<Record<string, unknown>>(index, ref, log)),
   ).then((rows) =>
-    rows
-      .flat()
-      .filter((r) => r.name === ARCHIVE)
-      .map((r) => ({
-        key: `assets/${String(r.sha256)}`,
-        first: Number(r.first_tile_id),
-        last: Number(r.last_tile_id),
-      })),
+    rows.flat().map((r) => ({
+      archive: String(r.name),
+      key: `assets/${String(r.sha256)}`,
+      first: Number(r.first_tile_id),
+      last: Number(r.last_tile_id),
+    })),
   );
   parts.clear();
   parts.set(index.version, loaded);
@@ -59,29 +55,33 @@ export const pixelOf = (lng: number, lat: number): { x: number; y: number } => {
 };
 
 /**
- * 点を含む画素の標高 (m)。covered は点のタイルを収録しているか。海の上など、収録したタイルの中で
- * データの無い画素は value を null、covered を true にする
+ * archive (main.tiles の name) の、点を含む画素の値を読む関数を作る。covered は点のタイルを収録しているか。
+ * 海の上など、収録したタイルの中でデータの無い画素は value を null、covered を true にする
  */
-export const elevationAt = async (
-  index: Index,
-  lng: number,
-  lat: number,
-  log: ReadLog,
-): Promise<{ value: { elevation: number } | null; covered: boolean }> => {
-  const { x, y } = pixelOf(lng, lat);
-  const [tx, ty] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
-  const id = zxyToTileId(ZOOM, tx, ty);
-  const part = (await partsOf(index, log)).find((p) => id >= p.first && id <= p.last);
-  if (!part) return { value: null, covered: false };
-  // ディレクトリだけを共有し、読み取りは今回のリクエストに計上する。
-  const archive = new PMTiles(sourceOf(index, part.key, log), cache);
-  const tile = await archive.getZxy(ZOOM, tx, ty);
-  if (!tile) return { value: null, covered: false };
-  const h = (await decodeTile(new Uint8Array(tile.data)))[
-    (y % TILE_SIZE) * TILE_SIZE + (x % TILE_SIZE)
-  ];
-  return {
-    value: Number.isNaN(h) ? null : { elevation: Math.round(h * 100) / 100 },
-    covered: true,
+const readerOf =
+  <T>(archive: string, valueOf: (rgb: Rgb) => T | null) =>
+  async (
+    index: Index,
+    lng: number,
+    lat: number,
+    log: ReadLog,
+  ): Promise<{ value: T | null; covered: boolean }> => {
+    const { x, y } = pixelOf(lng, lat);
+    const [tx, ty] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
+    const id = zxyToTileId(ZOOM, tx, ty);
+    const part = (await partsOf(index, log)).find(
+      (p) => p.archive === archive && id >= p.first && id <= p.last,
+    );
+    if (!part) return { value: null, covered: false };
+    // ディレクトリだけを共有し、読み取りは今回のリクエストに計上する。
+    const tile = await new PMTiles(sourceOf(index, part.key, log), cache).getZxy(ZOOM, tx, ty);
+    if (!tile) return { value: null, covered: false };
+    const rgb = await pixelRgb(new Uint8Array(tile.data), x % TILE_SIZE, y % TILE_SIZE);
+    return { value: valueOf(rgb), covered: true };
   };
-};
+
+/** 点を含む画素の標高 (m) */
+export const elevationAt = readerOf("dem10b", elevationOf);
+
+/** 点を含む画素の傾斜 (度) と比高 (m) */
+export const terrainAt = readerOf("terrain", terrainOf);

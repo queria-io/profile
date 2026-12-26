@@ -7,6 +7,14 @@ import { exact } from "static-db-builder/engine/sstable";
 import { dataset, host, output } from "../shared.ts";
 
 const partOf = (column: string) => contains(column, { normalize: ["nfkc", "lowercase"] });
+// 表に列が増えても索引の形が変わらないよう、画面が使う列を挙げる。列を足すときは sdb build --update で生成ファイルも直す
+const PAGE = `page_key, country, company_id, name, name_en, company_kind, location, industry, is_listed,
+  ticker, exchanges, same_as, financial_count, financials, investment_metrics,
+  major_shareholders, subsidy_count, subsidy_total_amount, subsidies, procurement_count,
+  procurement_total_amount, procurement_awards, government_payment_fiscal_year,
+  government_payment_count, government_payment_total_amount, government_payments, filing_count,
+  filings`;
+const RANKING = `ranking_key, country, metric, industry, currency, company_count, companies`;
 const LISTED = `page_key, country, company_id, name, name_en, ticker, location, industry, is_listed,
   latest_revenue, latest_revenue_currency`;
 
@@ -48,12 +56,12 @@ const LISTED_BY_AREA = `
 
 export default {
   source: dataset("company_profile", {
-    pages: "select * from company_pages",
+    pages: `select ${PAGE} from company_pages`,
     names: `select ${LISTED} from company_names`,
     // 名前と同じ英語名 (米国の会社) は names で引けるので、違うものだけにする
     english_names: `select ${LISTED} from company_names where lower(name_en) <> lower(name)`,
     tickers: `select ${LISTED} from company_names where ticker is not null`,
-    rankings: "select * from company_rankings",
+    rankings: `select ${RANKING} from company_rankings`,
     listed: LISTED_BY_AREA,
   }),
   schema: "profile",
