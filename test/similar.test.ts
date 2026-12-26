@@ -87,8 +87,66 @@ describe("similar areas", () => {
       [HIRAKAWACHO, "?by=shop"],
       [HIRAKAWACHO, "?by="],
       [HIRAKAWACHO, "?by=toString"],
+      [HIRAKAWACHO, "?country=FR"],
+      [HIRAKAWACHO, "?country="],
     ]) {
       expect((await get(code, query)).status).toBe(400);
     }
+  });
+});
+
+describe("similar areas in the United States", () => {
+  type UsBody = {
+    area: AreaRef;
+    results: {
+      area: { code: string; name: string; country: string; latitude: number; longitude: number };
+      distance: number;
+    }[];
+    source: { dataset: string };
+  };
+  const us = async (code: string, query = "") =>
+    (await (await get(code, `?country=US${query}`)).json()) as UsBody;
+
+  it("returns only areas of the United States, nearest first, with a name and a point", async () => {
+    const b = await us(HIRAKAWACHO);
+    expect(b.area).toEqual((await body(HIRAKAWACHO)).area);
+    expect(b.source.dataset).toBe("queria/world_area_profile");
+    expect(b.results).toHaveLength(10);
+    const distances = b.results.map((r) => r.distance);
+    expect(distances).toEqual([...distances].sort((x, y) => x - y));
+    for (const { area } of b.results) {
+      expect(area).toMatchObject({
+        level: "block_group",
+        name: "San Francisco city, California",
+        country: "US",
+      });
+      expect(area.code).toMatch(/^06075\d{7}$/);
+      expect(area.latitude).toBeCloseTo(37.76, 0);
+      expect(area.longitude).toBeCloseTo(-122.44, 0);
+    }
+  });
+
+  it("accepts the country in lower case, a limit and an aspect", async () => {
+    const [all, people, shops, access] = await Promise.all([
+      us(HIRAKAWACHO, "&limit=3"),
+      ...["people", "shops", "access"].map((by) => us(HIRAKAWACHO, `&limit=3&by=${by}`)),
+    ]);
+    const lower = (await (await get(HIRAKAWACHO, "?country=us&limit=3")).json()) as UsBody;
+    expect(lower).toEqual(all);
+    for (const b of [people, shops, access]) {
+      expect(b.results).toHaveLength(3);
+      expect(b.results[0].distance).toBeLessThanOrEqual(all.results[0].distance);
+    }
+  });
+
+  it("gives the same answer as without country when it is JP", async () => {
+    expect(await body(HIRAKAWACHO, "?country=JP")).toEqual(await body(HIRAKAWACHO));
+  });
+
+  it("returns no results for a town with no vector, and 404 for an unknown code", async () => {
+    const b = await us(HIBIYA_PARK);
+    expect(b.area.name).toBe("千代田区日比谷公園");
+    expect(b.results).toEqual([]);
+    expect((await get("13101999999", "?country=US")).status).toBe(404);
   });
 });

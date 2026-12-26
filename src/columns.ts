@@ -103,11 +103,31 @@ const FEATURES = [
   "nearest_station_distance",
 ] as const;
 
-const positions = (...names: (typeof FEATURES)[number][]) => names.map((n) => FEATURES.indexOf(n));
+/** 国をまたぐ features の並び (world_area_profile の表の説明と同じ)。医療の施設が無いほかは FEATURES と同じ */
+const WORLD_FEATURES = FEATURES.filter((name) => name !== "medical_per_1000");
 
-/** 似た町丁目の切り口 (/v1/areas/{code}/similar の by) ごとに、比べる指標の features の中の位置 */
-export const SIMILAR_BY = {
-  people: positions("under_15_share", "aged_65_over_share", "aged_75_over_share", "household_size"),
-  shops: positions("population_density", "food_per_1000", "grocery_per_1000", "shopping_per_1000"),
-  access: positions("population_density", "education_per_1000", "nearest_station_distance"),
+/** 似た地域の切り口ごとに比べる指標が、features の中のどこにあるか */
+const aspectsIn = (features: readonly (typeof FEATURES)[number][]) => {
+  const positions = (...names: (typeof FEATURES)[number][]) =>
+    names.map((name) => features.indexOf(name));
+  return {
+    people: positions(
+      "under_15_share",
+      "aged_65_over_share",
+      "aged_75_over_share",
+      "household_size",
+    ),
+    shops: positions(
+      "population_density",
+      "food_per_1000",
+      "grocery_per_1000",
+      "shopping_per_1000",
+    ),
+    access: positions("population_density", "education_per_1000", "nearest_station_distance"),
+  };
 };
+
+/** 日本の町丁目から探すとき (/v1/areas/{code}/similar の by) */
+export const SIMILAR_BY = aspectsIn(FEATURES);
+/** ほかの国の地域から探すとき (by と country) */
+export const SIMILAR_WORLD_BY = aspectsIn(WORLD_FEATURES);

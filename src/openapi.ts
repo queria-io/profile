@@ -246,6 +246,20 @@ const areaRef = object({
   parent_code: nullable("string"),
 });
 
+/** country に JP のほかを指定したときの地域 */
+const worldAreaRef = object({
+  code: { type: "string", description: "米国は block group の FIPS コード (12 桁)" },
+  level: { type: "string", enum: ["block_group"] },
+  name: {
+    type: "string",
+    description:
+      "市や町と州の名前 (英語)。市や町の外の地域は郡と州の名前。同じ市の地域は同じ名前になる",
+  },
+  country: { type: "string", enum: ["US"] },
+  latitude: { type: "number", description: "地域の中の点の緯度" },
+  longitude: { type: "number", description: "地域の中の点の経度" },
+});
+
 const spec = {
   openapi: "3.1.0",
   info: {
@@ -409,7 +423,7 @@ const spec = {
       get: {
         summary: "似た町丁目",
         description:
-          "町丁目を 1 つ渡すと、指標の組が近い町丁目を全国から近い順に返します。比べる指標は 11 個 (人口密度、15 歳未満・65 歳以上・75 歳以上の割合、1 世帯あたりの人数、人口あたりの飲食店・食料品店・そのほかの小売店・医療と福祉・教育の施設の数、最寄り駅までの距離) で、重みは同じです。by を指定すると、住む人・店・交通や学校のうち 1 つの切り口の指標だけで比べます。対象は、国勢調査の人口が 50 人以上で、年齢別の人口が秘匿されておらず、10 km 以内に駅がある町丁目です。対象外の町丁目を渡すと results は空の配列です。指標の値は /v1/areas/batch に results の code を渡して取ります",
+          "町丁目を 1 つ渡すと、指標の組が近い町丁目を全国から近い順に返します。比べる指標は 11 個 (人口密度、15 歳未満・65 歳以上・75 歳以上の割合、1 世帯あたりの人数、人口あたりの飲食店・食料品店・そのほかの小売店・医療と福祉・教育の施設の数、最寄り駅までの距離) で、重みは同じです。by を指定すると、住む人・店・交通や学校のうち 1 つの切り口の指標だけで比べます。対象は、国勢調査の人口が 50 人以上で、年齢別の人口が秘匿されておらず、10 km 以内に駅がある町丁目です。対象外の町丁目を渡すと results は空の配列です。country=US を指定すると、米国の地域 (国勢調査の block group、約 24 万) から探します。指標の値は /v1/areas/batch に results の code を渡して取ります",
         parameters: [
           pathParam("code", "小地域コード (9 桁・11 桁)"),
           {
@@ -419,6 +433,14 @@ const spec = {
             description:
               "比べる切り口。people は住む人 (15 歳未満・65 歳以上・75 歳以上の割合、1 世帯あたりの人数)、shops は店のにぎわい (人口密度、人口あたりの飲食店・食料品店・そのほかの小売店の数)、access は人口密度と、人口あたりの教育の施設の数、最寄り駅までの距離。指定しないと 11 個の指標すべてで比べます。切り口が違う distance どうしは比べられません。shops に店の無い町丁目を渡すと、同じく店が無く、人口密度の近い町丁目を返します",
             schema: { type: "string", enum: similar.BY },
+          },
+          {
+            name: "country",
+            in: "query",
+            required: false,
+            description:
+              "探す国。ISO 3166-1 の 2 文字で、大文字と小文字を区別しません。US では、日本と米国で同じ数え方をした 10 個の指標 (医療と福祉の施設を除く) で比べ、10 km 以内に駅が無い町丁目も渡せます。国が違う distance どうしは比べられません",
+            schema: { type: "string", enum: [...similar.COUNTRIES], default: "JP" },
           },
           {
             name: "limit",
@@ -434,7 +456,7 @@ const spec = {
           },
         ],
         responses: {
-          200: json(ref("SimilarAreas"), "近い順の町丁目"),
+          200: json(ref("SimilarAreas"), "近い順の町丁目か、米国の地域"),
           404: error("地域が無い (code: not_found)"),
           ...ERRORS,
         },
@@ -584,11 +606,11 @@ const spec = {
         results: {
           type: "array",
           items: object({
-            area: areaRef,
+            area: { anyOf: [areaRef, worldAreaRef] },
             distance: {
               type: "number",
               description:
-                "指標のベクトルどうしの直線距離。0 以上で、小さいほど近い。同じバージョン・同じ by の中で大小を比べるための値。by を指定しないとき、一番近い町丁目までの距離は 9 割の町丁目で 1.04 以下で、2 を超える相手は指標の組が遠い",
+                "指標のベクトルどうしの直線距離。0 以上で、小さいほど近い。同じバージョン・同じ by・同じ country の中で大小を比べるための値。by も country も指定しないとき、一番近い町丁目までの距離は 9 割の町丁目で 1.04 以下で、2 を超える相手は指標の組が遠い",
             },
           }),
         },
