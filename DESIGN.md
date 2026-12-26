@@ -57,7 +57,7 @@ ID を渡すと、そのエンティティ (地域・会社・野菜) の数字�
   - `as_of` は、データセットに時点の列 (`fiscal_year` など) があればその値、無ければ列の説明に書いた時点 (Worker の対応表)
   - `source` は Queria のテーブル名 (`<dataset>.<schema>.<table>`)。利用者は同じテーブルを SQL で引いて確かめられる
 - 応答の頂上の `source` は、ジオコーダー・法人名寄せ・場所の検索と同じ `{dataset, version, attribution}` の形にする。`dataset` は読んだデータセット (所有者/名前)、`version` は読んだ FDL のバージョンで、同じバージョンを指定して SQL で再現できる。`attribution` は元のデータの出典の表示 (複数は「 / 」でつないだ 1 つの文字列) で、結果を公開するときは一緒に表示してもらう (文言はデータセットの tabledoc.yml の出典と同じ、`src/attribution.ts`)
-- 未定義のクエリパラメータや POST 本文のキーは、`points` の各要素のキーも含めて、リクエスト全体を 400 (`invalid_request`) にする。地点ごとの値の検証はその後に行う
+- 未定義のクエリパラメータや POST 本文のキーは、`points` の各要素のキーも含めて、リクエスト全体を 400 (`invalid_request`) にする。同じクエリパラメータの繰り返しも、どの値を使うか決められないので 400 にする。地点ごとの値の検証はその後に行う
 - エラーの `code` は、ほかの API と同じく `invalid_request` (400、どの項目が悪いかは `message` に書く)・`not_found` (404)・`method_not_allowed` (405)・`rate_limited` (429)・`internal` (500)
 - 仕様書は `/openapi.json`、それを読むページは `/docs` (`src/openapi.ts`)。`/` は `/docs` へ転送する
 - 値が無い指標は `value: null` で返し、キーは省かない。項目の有無で分岐させないため
@@ -373,6 +373,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 | `company` | `company_profile` | 法人・財務・出資の関係を法人番号で |
 | `company_page` | `company_profile` | 会社のページをキー (`JP-<法人番号>`・`US-<CIK>`) で、会社の一覧を名前の一部か証券コードの先頭で、上位 100 社の順位を国・指標・業種で、地域に本社がある上場企業を都道府県か市区町村のコードで（売上高の大きい順に 100 社と全部の数） |
 | `company_data` | `edinet`・`gbizinfo`・`env`・`mhlw` など | 会社の公式サイトと有価証券報告書へのリンク、会社が出てくる表ごとの件数・時点・上位 5 行を法人番号で。元の表は `index/company_data/tables.py` が作る |
+| `company_screener` | `company_profile` | 国の区別なく比べる会社ごとの最新の決算 (円と米ドルに換算した金額・利益率・増収率・株価の指標) の全件。1 つのファイルで返す |
 | `company_trends` | `edinet`・`us_filings` | 決算期ごとの業績・財務・現金の動き・投資・従業員・株価の指標、業種の中央値、事業ごとの売上高を国と会社の ID で。元の表は `index/company_trends/tables.py` が作る |
 | `crop` | `e_stat` | 野菜の収穫量の推移・都道府県ごとの収穫量・出回る季節・物価・家計の購入量・輸入を、野菜の ID と国の組 (`cabbages/JP`) で。国 (`JP`) か都道府県 (`JP/10`) で、その地域の野菜の一覧。元の表は `index/crop/tables.py` が作る |
 | `crop_world` | `fao` | 野菜の世界の生産量・国の順位・輸出入の上位を野菜の ID (`cabbages`) で、1 つの国の生産量・収穫面積・収量・輸出入の推移を野菜と国の組 (`cabbages/KR`) で |
@@ -384,7 +385,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 | `us` | `us_filings` | 財務を CIK で |
 | `point` | `point_profile` | 用途地域・洪水・内水・高潮・津波・土砂災害を点で、液状化を 250m メッシュコードで。`coverage` は丸ごと |
 
-- `population_history`・`company_page`・`company_data`・`company_trends`・`crop_world`・`disease`・`fishery_world`・`fishery_forestry`・`policy`・`facility_page` は API の応答には使わず、公開の URL (`https://profile-index.queria.io/`) から直接読む画面のために置く
+- `population_history`・`company_page`・`company_data`・`company_trends`・`company_screener`・`crop_world`・`disease`・`fishery_world`・`fishery_forestry`・`policy`・`facility_page` は API の応答には使わず、公開の URL (`https://profile-index.queria.io/`) から直接読む画面のために置く
 - コードで引く表は、キーの順に並べた 1 つのファイルにする (SDB の sstable)。どの範囲に何があるかの一覧はバージョンごとに 1 回だけ読んで isolate に覚え、2 回目からは行のある所だけを読む
 - 点で引く表は、多角形を約 1km の区画に切り、区画の番号で分けたファイルにする (SDB の `covers()`)。点の入る区画のファイルを 1 つ読めば、点を含む区域がすべて分かる
 - 索引をデータセットごとに分けるのは、更新の時期が違うため。応答の `source.version` は、索引の元にしたデータセットのバージョン
