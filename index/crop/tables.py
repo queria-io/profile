@@ -8,6 +8,7 @@
 
 crops.parquet は野菜 1 つ・国 1 つごとに 1 行、areas.parquet は国と都道府県ごとに 1 行。今ある国は日本だけ。統計ごとに品目の名前と番号が違うので、
 CROPS で 1 つの野菜に結び付ける。野菜を足すときは CROPS に 1 行、src/crops.ts の CROP_IDS に ID を足す。
+FAO の品目に範囲の合うものがあれば、../crop_world/sdb.config.ts の ITEMS にも足す。
 VERSION には、読んだ e_stat のバージョンを書く (索引の sourceVersion になる)。
 """
 
