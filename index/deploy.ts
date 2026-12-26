@@ -4,6 +4,8 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
+import { httpStore, open } from "@queria-io/fdl";
+
 import { host } from "./shared.ts";
 
 const DATASETS = {
@@ -28,21 +30,14 @@ if (!isIndex(name) && !FROM_TABLES.includes(name))
 
 const { search } = await import(`../src/index-${name}.generated.ts`);
 
-const mainVersion = async (dataset: string) => {
-  const url = `https://data.queria.io/datasets/queria/${dataset}/refs/heads/main`;
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${response.status} ${url}`);
-  return (await response.text()).trim();
-};
-
 const isUpToDate = async (dataset: string) => {
   const [latest, current] = await Promise.all([
-    mainVersion(dataset),
+    open(httpStore(`https://data.queria.io/datasets/queria/${dataset}/`)),
     host(name).storage?.().read(`current/${search.destination.pin.current}.json`),
   ]);
   return (
     !!current &&
-    JSON.parse(new TextDecoder().decode(current.data)).versions[0].sourceVersion === latest
+    JSON.parse(new TextDecoder().decode(current.data)).versions[0].sourceVersion === latest.commit
   );
 };
 
