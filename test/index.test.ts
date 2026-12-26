@@ -236,3 +236,13 @@ describe("法人", () => {
 it("知らないパスは 404", async () => {
   expect((await get("/unknown/1")).status).toBe(404);
 });
+
+it.each([
+  ["GET", "/areas/batch", "POST"],
+  ["GET", "/points/batch", "POST"],
+  ["POST", "/points", "GET"],
+])("%s %s は 405 で、使える方法を Allow に書く", async (method, path, allow) => {
+  const response = await exports.default.fetch(`https://profile.test/v1${path}`, { method });
+  expect(response.status).toBe(405);
+  expect(response.headers.get("Allow")).toBe(allow);
+});

@@ -1,7 +1,7 @@
 // プロファイル API (DESIGN.md)。地域コード・法人番号から、area_profile・company_profile の 1 行を返す。
 // 座標からは、その地点の属性を point_profile から返す。
 // エラーの形・CORS・API キーの照合 (/v1/*) は共通 (src/api)
-import { type ApiBindings, apiApp, fail, reject, rows, waitUntilOf } from "./api/app";
+import { type ApiBindings, apiApp, reject, rows, waitUntilOf } from "./api/app";
 import { rejectUnknown } from "./api/parameters";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Context } from "hono";
@@ -241,6 +241,10 @@ const KINDS: Record<string, (c: C, codes: string[]) => Promise<Results>> = {
   companies: async (c, codes) => findCompanies(await openCompany(envOf(c), c.get("log")), codes),
 };
 
+/** ほかの方法で呼ばれたときの 405。使える方法を Allow にも書く */
+const methodNotAllowed = (allow: "GET" | "POST") => () =>
+  reject("method_not_allowed", `Use ${allow}`, { Allow: allow });
+
 for (const [kind, find] of Object.entries(KINDS)) {
   app.post(`/v1/${kind}/batch`, async (c) => {
     const list = atMost((await listIn(c, "codes", '{"codes": ["..."]}')).list, MAX_BATCH);
@@ -249,7 +253,7 @@ for (const [kind, find] of Object.entries(KINDS)) {
     }
     return c.json({ results: await find(c, list) });
   });
-  app.all(`/v1/${kind}/batch`, () => fail("method_not_allowed", "Use POST"));
+  app.all(`/v1/${kind}/batch`, methodNotAllowed("POST"));
   app.get(`/v1/${kind}/:code`, async (c) => {
     rejectUnknown(new URL(c.req.url).searchParams, []);
     const [found] = await find(c, [c.req.param("code")]);
@@ -257,8 +261,8 @@ for (const [kind, find] of Object.entries(KINDS)) {
   });
 }
 
-app.all("/v1/points/batch", () => fail("method_not_allowed", "Use POST"));
-app.on(["POST", "PUT", "DELETE", "PATCH"], "/v1/*", () => fail("method_not_allowed", "Use GET"));
+app.all("/v1/points/batch", methodNotAllowed("POST"));
+app.on(["POST", "PUT", "DELETE", "PATCH"], "/v1/*", methodNotAllowed("GET"));
 
 app.get("/openapi.json", (c) => c.json(openapi, 200, DOCS_CACHE));
 app.get("/docs", (c) => c.html(DOCS_HTML, 200, DOCS_CACHE));
