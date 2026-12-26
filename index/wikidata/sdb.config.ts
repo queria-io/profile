@@ -5,8 +5,8 @@ import { exact } from "static-db-builder/engine/sstable";
 
 import { dataset, host, output } from "../shared.ts";
 
-// 団体コード・法人番号・学校コード・法令 ID・医療機関コード
-const PROPERTIES = ["P429", "P3225", "P11127", "P8610", "P13179"];
+// 都道府県 (ISO 3166-2)・団体コード・法人番号・学校コード・法令 ID・医療機関コード
+const PROPERTIES = ["P300", "P429", "P3225", "P11127", "P8610", "P13179"];
 
 export default {
   source: dataset("wikidata", {
