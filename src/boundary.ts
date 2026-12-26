@@ -10,6 +10,7 @@ import {
   type Source,
 } from "pmtiles";
 
+import type { Colo } from "./colo";
 import { contains } from "./geometry";
 import { type ReadLog } from "./parquet";
 import { shareReads } from "./share";
@@ -68,6 +69,7 @@ class R2Source implements Source {
     private readonly bucket: R2Bucket,
     private readonly key: string,
     private readonly log: ReadLog,
+    private readonly colo?: Colo,
   ) {}
 
   getKey(): string {
@@ -75,7 +77,12 @@ class R2Source implements Source {
   }
 
   getBytes(offset: number, length: number, _signal?: AbortSignal, etag?: string) {
-    return this.share(`${offset}-${length}-${etag}`, () => this.read(offset, length, etag));
+    return this.share(`${offset}-${length}-${etag}`, async () => {
+      if (!this.colo) return this.read(offset, length, etag);
+      // ファイル名に日付が入り、同じ名前で中身を替えないので、範囲だけで引く
+      const read = async () => (await this.read(offset, length)).data;
+      return { data: await this.colo(`${this.key}?${offset}-${length}`, read) };
+    });
   }
 
   private async read(offset: number, length: number, etag?: string) {
@@ -114,8 +121,8 @@ export const urlBucket = (base: string): R2Bucket =>
 const cache = new ResolvedValueCache(25, undefined);
 
 /** 境界タイルを開く。1 つのリクエストの中で使い回す */
-export const openBoundaries = (bucket: R2Bucket, key: string, log: ReadLog) =>
-  new PMTiles(new R2Source(bucket, key, log), cache);
+export const openBoundaries = (bucket: R2Bucket, key: string, log: ReadLog, colo?: Colo) =>
+  new PMTiles(new R2Source(bucket, key, log, colo), cache);
 
 /**
  * 点の入る都道府県・市区町村・小地域。小地域のコードは頭 5 桁が市区町村、頭 2 桁が都道府県なので、

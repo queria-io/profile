@@ -2,12 +2,13 @@
 // 値は point_profile の、点を含む区域・メッシュの行をそのまま返し、ここでは計算しない。重なる浸水の区域から最も深いものを選ぶだけ
 import { sourceOf } from "./attribution";
 import { type Areas, openBoundaries, resolveAreas } from "./boundary";
+import { coloOf } from "./colo";
 import { elevationAt, terrainAt } from "./elevation";
 import { mesh4Code } from "./mesh";
 import type { ReadLog } from "./parquet";
 import { EXTRA_HAZARDS } from "./point-options";
 import { type IndexEnv, openPoint, type PointIndex } from "./search-index";
-import { shareReads } from "./share";
+import { type Share, shareReads } from "./share";
 import { type DataEnv, loadIndex, storeAt } from "./source";
 
 export type PointEnv = DataEnv &
@@ -180,12 +181,16 @@ export type PointProfile = Awaited<ReturnType<typeof findPoint>>;
 /** 最初の有効な地点で両方の索引の取得を開始し、同じリクエストの全地点で共有する。標高のタイルと境界の読み取りも共有する */
 export const pointSources = (env: PointEnv, log: ReadLog) => {
   const index = openPoint(env, log);
+  const colo = coloOf(env);
+  const tiles = shareReads<ArrayBuffer>();
   return {
     index,
     coverage: index.then(coverageOf),
     elevation: loadIndex(storeAt(env), env.ELEVATION_SOURCE, env.waitUntil),
-    shareTiles: shareReads<ArrayBuffer>(),
-    boundaries: openBoundaries(env.ASSETS, `boundaries/${env.BOUNDARY_TILES_FILE}`, log),
+    // 標高のアセットの名前は中身の sha256 なので、読んだ範囲を拠点に置ける
+    shareTiles: ((key, read) =>
+      tiles(key, () => colo(`elevation/${key}`, read))) satisfies Share<ArrayBuffer>,
+    boundaries: openBoundaries(env.ASSETS, `boundaries/${env.BOUNDARY_TILES_FILE}`, log, colo),
   };
 };
 

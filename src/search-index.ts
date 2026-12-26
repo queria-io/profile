@@ -14,20 +14,27 @@ import { search as crop } from "./index-crop.generated";
 import { search as point } from "./index-point.generated";
 import { search as similar } from "./index-similar.generated";
 import { search as us } from "./index-us.generated";
+import { type ColoEnv, coloOf } from "./colo";
 import type { ReadLog } from "./parquet";
 import { shareReads } from "./share";
 
-export type IndexEnv = {
+export type IndexEnv = ColoEnv & {
   /** 索引の置き場 (R2、cloudflare.config.ts) */
   INDEX: R2Bucket;
-  /** 応答のあとも裏の処理を続ける (ctx.waitUntil) */
-  waitUntil?: (p: Promise<unknown>) => void;
 };
 
 /** 覚えている manifest を読み直すまでの時間 */
 const REFRESH_MS = 60_000;
 
-const transport = (bucket: R2Bucket, root: string, log: ReadLog) => {
+const transport = (env: IndexEnv, root: string, log: ReadLog) => {
+  const { INDEX: bucket } = env;
+  const colo = coloOf(env);
+  // 使用中のバージョンを指す current/ のほかは、書いたあとは変わらない
+  const kept = <T extends ArrayBuffer | null>(
+    path: string,
+    part: string,
+    read: () => Promise<T>,
+  ) => (path.startsWith("current/") ? read() : colo(`index/${root}${path}${part}`, read));
   const count = async (object: R2ObjectBody) => {
     const data = await object.arrayBuffer();
     log.reads += 1;
@@ -38,16 +45,20 @@ const transport = (bucket: R2Bucket, root: string, log: ReadLog) => {
   const ranges = shareReads<ArrayBuffer>();
   return {
     files: (path) =>
-      files(path, async () => {
-        const object = await bucket.get(root + path);
-        return object && count(object);
-      }),
+      files(path, () =>
+        kept(path, "", async () => {
+          const object = await bucket.get(root + path);
+          return object && count(object);
+        }),
+      ),
     range: (path, offset, length) =>
-      ranges(`${path}:${offset}-${length}`, async () => {
-        const object = await bucket.get(root + path, { range: { offset, length } });
-        if (!object) throw new Error(`not found: ${root}${path}`);
-        return count(object);
-      }),
+      ranges(`${path}:${offset}-${length}`, () =>
+        kept(path, `?${offset}-${length}`, async () => {
+          const object = await bucket.get(root + path, { range: { offset, length } });
+          if (!object) throw new Error(`not found: ${root}${path}`);
+          return count(object);
+        }),
+      ),
   } satisfies Transport;
 };
 
@@ -71,7 +82,7 @@ const opener = <
   const memory = new Map<string, unknown>();
   let loaded: { manifest: Manifest; at: number } | undefined;
   return async (env: IndexEnv, log: ReadLog) => {
-    const io = transport(env.INDEX, `${name}/`, log);
+    const io = transport(env, `${name}/`, log);
     const load = async () => {
       const manifest = await loadManifest(search.destination, io.files);
       loaded = { manifest, at: Date.now() };
