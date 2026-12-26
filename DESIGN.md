@@ -1,6 +1,6 @@
 # プロファイル API
 
-地域コードか法人番号を渡すと、その地域・法人のよく使う指標を 1 回で返す API の設計。座標を渡すと、その地点の土地の属性 (用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向・標高) を返す。
+ID を渡すと、そのエンティティ (地域・会社・野菜) の数字とつながりを返す API の設計。座標を渡すと、その地点の土地の属性 (用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向・標高) を返す。
 ジオコーダー (geocoder.queria.io) と法人名寄せ (company-resolver.queria.io) と同じく、独立した Worker として profile.queria.io で出す。
 
 ## 何を返すか
@@ -14,6 +14,7 @@
 | `POST /v1/companies/batch` | 法人番号を 100 件まで | 同じ形の配列 |
 | `GET /v1/companies/{id}/financials?country=&as_of=` | 会社の ID (`country` が JP なら法人番号、US なら CIK) と時点 | JP は `queria/company_profile` の `profile.financials`、US は `queria/us_filings` の `filings.company_financial_history` の、時点で公表済みだった行 |
 | `GET /v1/companies/{legal_entity_number}/relations?role=&relation=&min_ratio=` | 法人番号 (13 桁) と絞り込み | `queria/company_profile` の `profile.company_relations` の、その法人が出資する側か出資される側にある行 |
+| `GET /v1/crops/{id}/{country}?include=` | 野菜の ID と国 (`jp`) | `queria/e_stat` の統計から作った、野菜 1 つ・国 1 つの行。下の「野菜」を参照 |
 | `GET /v1/points?latitude=&longitude=` | 緯度・経度 | `queria/point_profile` の、点を含む区域・メッシュの行 |
 | `POST /v1/points/batch` | 緯度・経度を 50 件まで、共通の `include` は任意 | 同じ形の配列 |
 
@@ -310,6 +311,20 @@ GET /v1/areas/13212001001/similar?limit=5
 - 索引は `index/company` の `relations`。`company_relations` の行を、出資する側の法人番号と出資される側の法人番号の両方をキーにして並べ (1 行が 2 回入る)、キーで引く (SDB の sstable の `exact()`)。全件 (約 12 万行) の索引は 3.8 MB で、1 社を引く読み取りは 1 回 (約 21 KB。行の最も多い法人の 2,109 行で 74 KB)
 - 日本の法人だけ。米国の会社を足すときは、財務と同じく `country` で分ける
 
+## 野菜 (`/v1/crops/{id}/{country}`)
+
+```
+GET /v1/crops/cabbages/jp?include=imports
+```
+
+- 国ごとに統計が違うので、国をパスに入れる。国をまたぐ値は混ぜない
+- 既定で返すのは、全国の収穫量・消費者物価指数・輸入量の最新の値 (`indicators`) と、同じ年の都道府県ごとの収穫量 (`prefectures`、多い順)。推移や内訳は `include` (`harvest_history`・`seasons`・`consumer_prices`・`cities`・`imports`) で足す。足した項目は、その野菜の統計が無ければ `null`
+- 輸入量の指標は、12 か月そろった最新の年の値。途中の年は `imports.history` にだけ入り、`last_month` で分かる
+- 順位と全国に占める割合は返さない。`prefectures` と `indicators.harvest` から出せる
+- 統計ごとに品目の範囲が違う (例: 輸入のレタスは結球レタスだけ)。貿易統計での呼び名を `imports.item_name` に入れる
+- 索引は画面と同じ `index/crop`。`source` は `queria/e_stat` と、索引を作ったときに読んだバージョン。`tables.py` が `VERSION` に書き、索引の `sourceVersion` になる
+- 野菜を足すときは `index/crop/tables.py` の `CROPS` と `src/crops.ts` の `CROP_IDS` に足す
+
 ## データの読み方
 
 データセットの表は、[SDB](https://github.com/queria-io/static-db-builder) で検索用の索引にして R2 のバケット `profile-index` に置き（本番と stg で共用）、Worker は索引だけを読む (`src/search-index.ts`)。1 つの検索は R2 の読み取り 1 回で終わる。標高 (`queria/elevation`) と境界は地図のタイルで、タイルの位置から直接読めるので索引にしない。標高は data.queria.io の `datasets/queria/elevation/` を、data-gateway へのサービスバインディング (`GATEWAY`、entrypoint は `Internal`) で読む。この入口は同じ Cloudflare アカウントの Worker 用で、トークンなしで公開データを読める。
@@ -328,7 +343,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 | `us` | `us_filings` | 財務を CIK で |
 | `point` | `point_profile` | 用途地域・洪水・内水・高潮・津波・土砂災害を点で、液状化を 250m メッシュコードで。`coverage` は丸ごと |
 
-- `population_history`・`company_page`・`company_data`・`crop`・`policy` は API の応答には使わず、公開の URL (`https://profile-index.queria.io/`) から直接読む画面のために置く
+- `population_history`・`company_page`・`company_data`・`policy` は API の応答には使わず、公開の URL (`https://profile-index.queria.io/`) から直接読む画面のために置く
 - コードで引く表は、キーの順に並べた 1 つのファイルにする (SDB の sstable)。どの範囲に何があるかの一覧はバージョンごとに 1 回だけ読んで isolate に覚え、2 回目からは行のある所だけを読む
 - 点で引く表は、多角形を約 1km の区画に切り、区画の番号で分けたファイルにする (SDB の `covers()`)。点の入る区画のファイルを 1 つ読めば、点を含む区域がすべて分かる
 - 索引をデータセットごとに分けるのは、更新の時期が違うため。応答の `source.version` は、索引の元にしたデータセットのバージョン
@@ -347,7 +362,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 
 ## 決めたこと
 
-- パスは `/v1/areas/{code}`・`/v1/companies/{legal_entity_number}`・`/v1/points` の 3 本とバッチ、法人の財務 `/v1/companies/{id}/financials`
+- パスは `/v1/areas/{code}`・`/v1/companies/{legal_entity_number}`・`/v1/crops/{id}/{country}`・`/v1/points` とバッチ、法人の財務 `/v1/companies/{id}/financials`
 - 財務は国 (`country`) で ID の種類を分け、パスは増やさない (UD 12/7)
 - 地点の属性は、点を含む区域・メッシュの行を返すだけにする。最寄り駅・避難場所など周りの地点は場所の検索 (places-search) に、地域の統計は `/v1/areas` に置く
 - 値ごとに時点と出典を返す
