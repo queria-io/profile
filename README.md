@@ -60,6 +60,7 @@ API キーは `Authorization: Bearer` で渡します。`key` のクエリで渡
 | 法人の資本金・売上高・平均年間給与 | `capital_stock`・`latest_net_sales`・`average_annual_salary` | 円 |
 | 補助金・調達の合計額 | `subsidy_total_amount`・`procurement_total_amount` | 円 |
 | 地点の標高 | `elevation.value.elevation` | m |
+| 地点の傾斜・比高 | `terrain.value.slope`・`terrain.value.relative_height` | 度・m |
 | 野菜の収穫量・輸入量 | `harvest`・`import_quantity`・`quantity` | t |
 | 浸水深の下限・上限 | `inundation` の各種類の `value.depth_min`・`value.depth_max`（洪水の `rivers` の各要素でも同じ） | m |
 
@@ -78,12 +79,15 @@ API キーは `Authorization: Bearer` で渡します。`key` のクエリで渡
 | `flood_collapse` | 家屋倒壊等氾濫想定区域（氾濫流・河岸侵食） | `flood_collapse` |
 | `landslide` | 土砂災害 | `landslide` |
 | `liquefaction` | 液状化 | `liquefaction` |
+| `terrain` | 傾斜と比高 | `terrain` |
 
 指定した項目は値がなくても `value: null` と収録状況の `covered` を返します。指定しなかった追加項目のキーは省きます。未定義の名前があるとリクエスト全体が HTTP 400 (`invalid_request`) になります。
 
-地点バッチは `include` にかかわらず 50 件までです。データの読み取りは 1 地点あたり既定で 4〜5 回、全指定で 11 回ほどです。
+地点バッチは `include` にかかわらず 50 件までです。データの読み取りは 1 地点あたり既定で 4〜5 回、全指定で 12 回ほどです。
 
 `inundation.flood_duration.value` は最も長い区分の `duration_label`（元のデータの表記）と `duration_rank`（1〜7、大きいほど長い）で、`rivers` に河川ごとの区分を長い順に並べます。`flood_collapse.value.zones` は点を含む区域で、`river_name`・`hazard_class`（1 は氾濫流、2 は河岸侵食）・`hazard_label` を返します。どちらも区域の外は `value: null`、`covered` は洪水と同じく `null` です。
+
+`terrain.value` は、標高と同じ約 10m の画素の値です。`slope` は画素と周り 8 画素の標高から計算した傾斜（0.5 度刻み）、`relative_height` は画素の標高から半径約 250m の画素の標高の平均を引いた値（0.1m 刻み）です。`relative_height` は台地の縁や尾根で正、谷底で負になり、平らな土地では標高にかかわらず 0 に近い値です。低地かどうかは `elevation` や浸水の項目と合わせて判断してください。
 
 ### 野菜の ID と追加項目
 

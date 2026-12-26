@@ -188,13 +188,13 @@ GET /v1/areas/13212001001/similar?limit=5
 
 ## 地点の追加項目: 浸水継続時間・家屋倒壊等氾濫想定区域・比高・傾斜
 
-`/v1/points` の `include` に足す 3 つの名前。`flood_duration` と `flood_collapse` は実装済みで、`terrain` は案 (応答の形を先に決めるために書く)。既定の応答 (用途地域・洪水・標高) と読み取りの回数は変えない。
+`/v1/points` の `include` の 3 つの名前。既定の応答 (用途地域・洪水・標高) と読み取りの回数は変えない。
 
 | 名前 | 追加する項目 | 応答のキー | 元のデータ |
 | --- | --- | --- | --- |
 | `flood_duration` | 洪水の浸水継続時間 (想定最大規模) | `inundation.flood_duration` | `nlftp.hazard.flood_duration_areas` |
 | `flood_collapse` | 家屋倒壊等氾濫想定区域 (氾濫流・河岸侵食) | `flood_collapse` | `nlftp.hazard.flood_collapse_areas` |
-| `terrain` | 傾斜と比高 | `terrain` | `queria/elevation` に足す地形のタイル |
+| `terrain` | 傾斜と比高 | `terrain` | `queria/elevation` の地形タイル |
 
 ```json
 {
@@ -222,20 +222,16 @@ GET /v1/areas/13212001001/similar?limit=5
 - 家屋倒壊等氾濫想定区域は、点を含む区域の行を `zones` に並べる。`hazard_class` と `hazard_label` は元の表の値をそのまま返す。氾濫流と河岸侵食の両方に入る点は 2 行になる
 - どちらも区域の外は `value: null`、`covered` は洪水と同じく null (地域ごとの収録を数えられないため)
 - `terrain.value.slope` は度、`relative_height` は m。`relative_height` は点の画素の標高から周りの平均の標高を引いた値で、負なら周りより低い
-- 傾斜と比高は API で計算しない。標高のタイルから前もって計算した地形のタイルを `queria/elevation` に足し、Worker は標高と同じ読み方で点を含む画素の値を返す。タイルの形式は [queria-io/elevation の `docs/spec.md`](https://github.com/queria-io/elevation/blob/main/docs/spec.md) に先に書く
+- 傾斜と比高は API で計算しない。標高タイルから前もって計算した地形タイルが `queria/elevation` にあり、Worker は標高と同じ読み方で点を含む画素の値を返す。傾斜は Horn の方法で計算し、色は `slope = 0.5 × R`、`relative_height = 0.1 × (G × 2^8 + B − 2^15)`、`(255, 0, 0)` はデータなし (`src/png.ts`)
 
 ### 索引
 
 `main.flood_duration` と `main.flood_collapse` を `main.inundation` と同じ作り (3 次メッシュで切る、1 次メッシュごとのファイル、3 次メッシュコードの順) で足し、索引も 1 表ずつ分ける。指定されなかった表は読まない。読み取りは `flood_duration`・`flood_collapse` がそれぞれ 1 回、`terrain` は標高と同じタイルの範囲なら 1 回増える。
 
-### 入れる順
+### 傾斜と比高の範囲
 
-`flood_duration`・`flood_collapse` は表・索引・Worker まで入っている。`terrain` は、地形のタイルの形式を elevation の仕様に書き、タイルを作ってから足す。
-
-### 決めること (terrain)
-
-- 比高の「周り」の範囲。案は点から半径 250m の画素の平均
-- 傾斜の計算に使う画素。案は点の画素とその周り 8 画素 (約 10m の画素なので、約 30m 四方の傾き)
+- 比高の「周り」は半径約 250m。100m では台地の縁や谷底が平らな土地と区別できず、500m では山あいの値が谷全体の深さになる
+- 傾斜は点の画素とその周り 8 画素 (約 10m の画素なので、約 30m 四方の傾き)
 
 ## 法人の財務 (`/v1/companies/{id}/financials`)
 
