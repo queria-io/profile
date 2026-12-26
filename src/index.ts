@@ -37,6 +37,7 @@ const envOf = (c: C): Env => ({
   ...c.env,
   ASSETS: c.env.ASSETS_URL ? urlBucket(c.env.ASSETS_URL) : c.env.ASSETS,
   INDEX: c.env.INDEX_URL ? urlBucket(c.env.INDEX_URL) : c.env.INDEX,
+  CACHE: caches.default,
   waitUntil: waitUntilOf(c),
 });
 
