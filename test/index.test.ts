@@ -164,6 +164,14 @@ describe("地域", () => {
     expect(body.indicators.food_count.percentile).toBeUndefined();
   });
 
+  it("店舗・施設の数の出典は Queria の poi", async () => {
+    for (const code of ["08220", "082200020"]) {
+      const body = (await (await get(`/areas/${code}`)).json()) as Profile;
+      expect(body.indicators.facility_count.source).toBe("poi.places.places");
+      expect(body.source.attribution).toContain("Queria の poi");
+    }
+  });
+
   it("市区町村の指標にはパーセンタイルを付けない", async () => {
     const body = (await (await get("/areas/08220")).json()) as Profile;
     expect(body.indicators.census_population.percentile).toBeUndefined();
