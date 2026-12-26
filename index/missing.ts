@@ -3,8 +3,9 @@
 // 公開の URL を読むだけで、書き込まない
 import { readdirSync } from "node:fs";
 
+// metrics は deploy.ts でなく .github/workflows/metrics.yml が置く。Worker は読まない
 const names = readdirSync(import.meta.dirname, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory())
+  .filter((entry) => entry.isDirectory() && entry.name !== "metrics")
   .map((entry) => entry.name);
 
 const isMissing = async (name: string) => {
