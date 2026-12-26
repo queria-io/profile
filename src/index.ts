@@ -197,17 +197,17 @@ app.get("/v1/companies/:id/relations", async (c) => {
   return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
 });
 
-/** /v1/areas/{code}/similar?limit= (src/similar.ts) */
+/** /v1/areas/{code}/similar?by=&limit= (src/similar.ts) */
 app.get("/v1/areas/:code/similar", async (c) => {
-  rejectUnknown(new URL(c.req.url).searchParams, ["limit"]);
+  rejectUnknown(new URL(c.req.url).searchParams, ["by", "limit"]);
   const code = c.req.param("code");
-  const checked = checkSimilar(code, c.req.query("limit") ?? null);
+  const checked = checkSimilar(code, c.req.query("limit") ?? null, c.req.query("by") ?? null);
   if ("error" in checked) return reject("invalid_request", checked.error.message);
   const found = await findSimilar(
     await openSimilar(envOf(c), c.get("log")),
     () => openArea(envOf(c), c.get("log")),
     code,
-    checked.limit,
+    checked,
   );
   return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
 });
