@@ -60,6 +60,14 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 const POINT_KEYS = ["latitude", "longitude"];
 
+/** クエリの名前を調べる。未定義の名前と、同じ名前の繰り返し (どの値を使うか決められない) は invalid_request */
+const checkQuery = (c: C, allowed: readonly string[]) => {
+  const query = new URL(c.req.url).searchParams;
+  rejectUnknown(query, allowed);
+  const repeated = allowed.find((name) => query.getAll(name).length > 1);
+  if (repeated !== undefined) reject("invalid_request", `Pass ${repeated} only once`);
+};
+
 /** 地点のバッチで同時に処理する地点の数 */
 const POINTS_AT_ONCE = 10;
 
@@ -119,11 +127,8 @@ app.use("*", async (c, next) => {
 });
 
 app.get("/v1/points", async (c) => {
-  const query = new URL(c.req.url).searchParams;
-  rejectUnknown(query, [...POINT_KEYS, "include"]);
-  if (query.getAll("include").length > 1)
-    return reject("invalid_request", "Pass include only once");
-  const include = pointInclude(query.get("include") ?? undefined);
+  checkQuery(c, [...POINT_KEYS, "include"]);
+  const include = pointInclude(c.req.query("include"));
   const p = coordinates(c.req.query("latitude"), c.req.query("longitude"));
   if (!p) return reject("invalid_request", INVALID_POINT);
   return c.json(
@@ -169,7 +174,7 @@ app.post("/v1/points/batch", async (c) => {
 
 /** /v1/companies/{id}/financials?country=&as_of= (src/financials.ts) */
 app.get("/v1/companies/:id/financials", async (c) => {
-  rejectUnknown(new URL(c.req.url).searchParams, ["country", "as_of"]);
+  checkQuery(c, ["country", "as_of"]);
   const country = (c.req.query("country") ?? "JP").toUpperCase();
   if (!isCountry(country)) return reject("invalid_request", "country must be JP or US");
   const checked = checkRequest(c.req.param("id"), country, c.req.query("as_of") ?? null);
@@ -190,7 +195,7 @@ const RELATION_QUERY = [
 
 /** /v1/companies/{legal_entity_number}/relations (src/relations.ts) */
 app.get("/v1/companies/:id/relations", async (c) => {
-  rejectUnknown(new URL(c.req.url).searchParams, RELATION_QUERY);
+  checkQuery(c, RELATION_QUERY);
   const query = Object.fromEntries(
     RELATION_QUERY.map((name) => [name, c.req.query(name) ?? null]),
   ) as Record<(typeof RELATION_QUERY)[number], string | null>;
@@ -206,7 +211,7 @@ app.get("/v1/companies/:id/relations", async (c) => {
 
 /** /v1/areas/{code}/similar?by=&limit= (src/similar.ts) */
 app.get("/v1/areas/:code/similar", async (c) => {
-  rejectUnknown(new URL(c.req.url).searchParams, ["by", "limit"]);
+  checkQuery(c, ["by", "limit"]);
   const code = c.req.param("code");
   const checked = checkSimilar(code, c.req.query("limit") ?? null, c.req.query("by") ?? null);
   if ("error" in checked) return reject("invalid_request", checked.error.message);
@@ -221,7 +226,7 @@ app.get("/v1/areas/:code/similar", async (c) => {
 
 /** /v1/crops/{id}/{country}?include= (src/crops.ts) */
 app.get("/v1/crops/:id/:country", async (c) => {
-  rejectUnknown(new URL(c.req.url).searchParams, ["include"]);
+  checkQuery(c, ["include"]);
   const { id, country } = c.req.param();
   const checked = checkCrop(id, country, c.req.query("include") ?? null);
   if ("error" in checked) return reject("invalid_request", checked.error.message);
