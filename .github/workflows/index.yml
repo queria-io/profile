@@ -4,46 +4,49 @@ name: Index
 on:
   schedule:
     - cron: "0 1 * * *"
+  # 列や引き方を変えた PR では、マージで Worker が替わる前に、そのブランチで手動で実行して新しい形の索引を置く。
+  # main のほかのブランチでは、まだ無い形の索引だけを作る。使用中の索引は作り直さず、切り替えない
   workflow_dispatch:
-  # 列や引き方を変えた PR では、マージで Worker が替わる前に新しい形の索引を置く。前の形の索引はそのまま残る
-  pull_request:
-    paths:
-      - index/**
-      - src/index-*.generated.ts
-      - .github/workflows/index.yml
 
 permissions:
   contents: read
 
 concurrency:
-  # ほかの PR の実行を待っている間に取り消されないよう、ブランチごとに分ける
+  # ほかのブランチの実行を待っている間に取り消されないよう、ブランチごとに分ける
   group: index-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      names: ${{ steps.names.outputs.names }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: names
+        run: |
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            names=$(node index/missing.ts --all)
+          else
+            names=$(node index/missing.ts)
+          fi
+          echo "names=$names" | tee -a "$GITHUB_OUTPUT"
+
   deploy:
-    # fork からの PR は secret を読めない
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: plan
+    if: needs.plan.outputs.names != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        name:
-          [
-            area,
-            similar,
-            company,
-            company_page,
-            company_data,
-            crop,
-            crop_world,
-            fishery_forestry,
-            policy,
-            facility_page,
-            us,
-            point,
-          ]
+        name: ${{ fromJSON(needs.plan.outputs.names) }}
     steps:
       # 地点の索引は一時ファイルに 55GB ほど使う
       - if: matrix.name == 'point'

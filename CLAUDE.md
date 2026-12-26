@@ -6,7 +6,7 @@ Queria のプロファイル API (profile.queria.io)。地域コードか法人�
 - 直下は point_profile のデータセット (dbt、`scripts/build.sh`)。他のデータセットを読むだけで取得しない。表は毎回まるごと作り直す。メッシュコードの式は `macros/mesh.sql` と `src/mesh.ts` で同じにする
 - 境界タイルの読み方 (`src/boundary.ts`) は [queria-io/geocoder の `worker/src/lookup.ts`](https://github.com/queria-io/geocoder/blob/main/worker/src/lookup.ts) と同じにする。境界タイルのファイル名 (`BOUNDARY_TILES_FILE`) も geocoder とそろえる
 - API で値を計算しない。指標を増やすときはデータセットに列を追加し、`src/indicators.ts` に載せる
-- データセットの表は SDB で索引にして R2 に置き、Worker は索引を読む (`index/`・`src/search-index.ts`)。列や引き方を変えたら `index/<名前>` で `sdb build --update` を実行し、`src/index-*.generated.ts` も同じ PR に入れる。新しい形の索引を R2 に置いてから Worker をデプロイする
+- データセットの表は SDB で索引にして R2 に置き、Worker は索引を読む (`index/`・`src/search-index.ts`)。列や引き方を変えたら `index/<名前>` で `sdb build --update` を実行し、`src/index-*.generated.ts` も同じ PR に入れる。PR のブランチで Index を手動で実行し、新しい形の索引を R2 に置いてからマージする (使用中の索引は変わらない)
 - 標高だけは data.queria.io からデータセットの名前で Range で読む (読み方は `@queria-io/fdl`)
 - `pnpm test`・`pnpm typecheck`・`pnpm check` を通してから PR を出す
 - `main` への直接コミットはしない。PR にして出し、マージは人間が行う。コミットメッセージは Conventional Commits
