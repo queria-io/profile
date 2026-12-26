@@ -2,9 +2,9 @@ import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 const BASE = "https://profile.test/v1/areas";
-// 千代田区平河町二丁目 (11 digits) and つくば市片田 (9 digits, no vector in the fixture)
+// 千代田区平河町二丁目 (11 digits) and 千代田区日比谷公園 (9 digits, no vector in the fixture)
 const HIRAKAWACHO = "13101008002";
-const KATATA = "082200050";
+const HIBIYA_PARK = "131010130";
 
 type AreaRef = { code: string; level: string; name: string; parent_code: string | null };
 type Body = {
@@ -67,8 +67,8 @@ describe("similar areas", () => {
   });
 
   it("returns no results for a town that has no vector", async () => {
-    const b = await body(KATATA);
-    expect(b.area).toMatchObject({ code: KATATA, name: "つくば市片田" });
+    const b = await body(HIBIYA_PARK);
+    expect(b.area).toMatchObject({ code: HIBIYA_PARK, name: "千代田区日比谷公園" });
     expect(b.results).toEqual([]);
   });
 
