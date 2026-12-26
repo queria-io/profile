@@ -7,6 +7,7 @@ export const POINT_GROUPS = [
   "flood_collapse",
   "landslide",
   "liquefaction",
+  "terrain",
 ] as const;
 export const MAX_POINT_BATCH = 50;
 

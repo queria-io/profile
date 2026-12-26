@@ -1,4 +1,5 @@
 // 索引の設定 (index/<名前>/sdb.config.ts) で共通に使うもの
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import type { SourcePlugin } from "static-db-builder/build";
@@ -16,6 +17,26 @@ export const dataset = (name: string, queries: Record<string, string>): SourcePl
     FIXTURE_DIR ? folder(join(FIXTURE_DIR, name)) : fdl(`${DATA_URL}datasets/queria/${name}/`),
     queries,
   );
+
+/** フォルダーの表を読む。VERSION のファイルがあれば、索引の sourceVersion をその中身 (元のデータセットのバージョン) にする */
+const versioned = (dir: string): SourcePlugin => {
+  const source = folder(dir);
+  const file = join(dir, "VERSION");
+  if (!existsSync(file)) return source;
+  return {
+    snapshot: async (context) => ({
+      ...(await source.snapshot(context)),
+      version: readFileSync(file, "utf8").trim(),
+    }),
+  };
+};
+
+/** tables.py が TABLES_DIR に書いた Parquet から、SQL で索引の表を作る。テストで使う索引は FIXTURE_DIR のフォルダーの名前を fixture に渡す */
+export const tables = (queries: Record<string, string>, fixture?: string): SourcePlugin => {
+  const dir = FIXTURE_DIR && fixture ? join(FIXTURE_DIR, fixture) : process.env.TABLES_DIR;
+  if (!dir) throw new Error("TABLES_DIR is not set");
+  return views(versioned(dir), queries);
+};
 
 /**
  * 索引を置く R2 (cloudflare.config.ts の INDEX)。sdb deploy は環境変数 R2_ACCESS_KEY_ID と R2_SECRET_ACCESS_KEY も読む。

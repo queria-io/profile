@@ -1,6 +1,6 @@
 """地点の標高のテストのデータ (test/fixture/assets/<sha256>・elevation/tiles.parquet・elevation.json) を作る。
 
-Queria の elevation データセットから、POINTS を含むズーム 14 のタイルだけを取り出して 1 つの PMTiles にし、
+Queria の elevation データセットから、POINTS を含むズーム 14 の標高と地形のタイルを取り出してそれぞれ 1 つの PMTiles にし、
 データセットと同じ形の一覧 (main.tiles) を書く。目録 (elevation.json) は src/source.ts の fromManifest が読む形。
 
     uv run --with duckdb --with pmtiles python test/make-elevation-fixture.py
@@ -44,11 +44,10 @@ def reader(sha256: str) -> Reader:
     return Reader(get)
 
 
-def main() -> None:
-    con = duckdb.connect()
-    con.sql(f"ATTACH 'ducklake:{DATASET}/metadata.db' AS elevation (READ_ONLY)")
-    parts = con.sql(
-        "SELECT sha256, first_tile_id, last_tile_id FROM elevation.main.tiles WHERE name = 'dem10b'"
+def archive(con: duckdb.DuckDBPyConnection, name: str) -> tuple[str, int, str, int]:
+    """name のアーカイブから POINTS のタイルだけを取り出して書き、一覧の行 (name, last_tile_id, sha256, 枚数) を返す"""
+    parts = con.execute(
+        "SELECT sha256, first_tile_id, last_tile_id FROM elevation.main.tiles WHERE name = ?", [name]
     ).fetchall()
     tiles = {}
     for lng, lat in POINTS:
@@ -59,7 +58,6 @@ def main() -> None:
         if data:
             tiles[tid] = data
     path = OUT / "assets" / "tmp.pmtiles"
-    path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "wb") as f:
         w = Writer(f)
         for tid in sorted(tiles):
@@ -69,19 +67,28 @@ def main() -> None:
             {"attribution": "国土地理院"},
         )
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    for old in path.parent.iterdir():
-        if old.name not in ("tmp.pmtiles", digest):
-            old.unlink()
     path.replace(path.parent / digest)
+    return name, max(tiles), digest, len(tiles)
+
+
+def main() -> None:
+    con = duckdb.connect()
+    con.sql(f"ATTACH 'ducklake:{DATASET}/metadata.db' AS elevation (READ_ONLY)")
+    (OUT / "assets").mkdir(parents=True, exist_ok=True)
+    rows = [archive(con, name) for name in ("dem10b", "terrain")]
+    for old in (OUT / "assets").iterdir():
+        if old.name not in {digest for _, _, digest, _ in rows}:
+            old.unlink()
     (OUT / "elevation").mkdir(exist_ok=True)
+    values = ", ".join(f"('{name}', 1, 0::BIGINT, {last}::BIGINT, '{digest}')" for name, last, digest, _ in rows)
     con.sql(
-        f"""COPY (SELECT 'dem10b' AS name, 1 AS part, 0::BIGINT AS first_tile_id, {max(tiles)}::BIGINT AS last_tile_id,
-        '{digest}' AS sha256) TO '{OUT / "elevation" / "tiles.parquet"}'"""
+        f"""COPY (SELECT * FROM (VALUES {values}) AS t(name, part, first_tile_id, last_tile_id, sha256))
+        TO '{OUT / "elevation" / "tiles.parquet"}'"""
     )
     (OUT / "elevation.json").write_text(
         json.dumps({"version": "fixture", "tables": {"main.tiles": ["elevation/tiles.parquet"]}}, indent=2) + "\n"
     )
-    print(len(tiles), "tiles", digest)
+    print(*rows, sep="\n")
 
 
 if __name__ == "__main__":

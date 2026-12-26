@@ -2,6 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 
 import * as elevation from "../src/elevation";
+import { terrainOf } from "../src/png";
 import * as source from "../src/source";
 import { findPoint, pointSources } from "../src/points";
 import * as searchIndex from "../src/search-index";
@@ -22,6 +23,7 @@ type Point = {
   landslide: Item & { value: { zone_type: string }[] | null };
   liquefaction: Item & { value: { liquefaction_note: string } | null };
   elevation: Item & { value: { elevation: number } | null };
+  terrain: Item;
   source: { dataset: string; version: string; attribution: string };
 };
 
@@ -163,6 +165,30 @@ describe("地点", () => {
     expect((await get(139.831455, 35.679165)).elevation.value).toEqual({ elevation: -1.61 });
     // 海だけのタイルは国土地理院が配っていない
     expect((await get(139.85, 35.6)).elevation).toMatchObject({ value: null, covered: false });
+  });
+
+  it("傾斜と比高: 地形タイルの点を含む画素の値を返す", async () => {
+    // 国土地理院の標高タイルから直接計算した値を、0.5 度と 0.1m に丸めたものと同じ
+    expect((await get(140.1114, 36.0825, "terrain")).terrain).toEqual({
+      value: { slope: 1.5, relative_height: 0.4 },
+      covered: true,
+      as_of: null,
+      source: "elevation.main.tiles",
+    });
+    expect((await get(139.831455, 35.679165, "terrain")).terrain.value).toEqual({
+      slope: 0.5,
+      relative_height: 0.1,
+    });
+    expect((await get(139.85, 35.6, "terrain")).terrain).toMatchObject({
+      value: null,
+      covered: false,
+    });
+    expect(await get(140.1114, 36.0825)).not.toHaveProperty("terrain");
+  });
+
+  it("地形タイルの色: 傾斜と比高に戻し、データの無い画素は null にする", () => {
+    expect(terrainOf([2, 127, 236])).toEqual({ slope: 1, relative_height: -2 });
+    expect(terrainOf([255, 0, 0])).toBeNull();
   });
 
   it("つくば駅: 用途地域・液状化を返し、区域の外は value を null にする", async () => {

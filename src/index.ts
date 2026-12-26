@@ -7,6 +7,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Context } from "hono";
 
 import { urlBucket } from "./boundary";
+import { checkRequest as checkCrop, findCrop } from "./crops";
 import { checkRequest, findFinancials, isCountry } from "./financials";
 import { DOCS_HTML, openapi } from "./openapi";
 import { type ReadLog } from "./parquet";
@@ -14,7 +15,7 @@ import { MAX_POINT_BATCH, pointInclude } from "./point-options";
 import { findPoint, type PointEnv, pointSources } from "./points";
 import { findAreas, findCompanies } from "./profile";
 import { checkRequest as checkRelations, findRelations } from "./relations";
-import { openArea, openCompany, openSimilar, openUs } from "./search-index";
+import { openArea, openCompany, openCrop, openSimilar, openUs } from "./search-index";
 import { checkRequest as checkSimilar, findSimilar } from "./similar";
 
 export type Env = PointEnv &
@@ -205,6 +206,16 @@ app.get("/v1/areas/:code/similar", async (c) => {
     code,
     checked.limit,
   );
+  return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
+});
+
+/** /v1/crops/{id}/{country}?include= (src/crops.ts) */
+app.get("/v1/crops/:id/:country", async (c) => {
+  rejectUnknown(new URL(c.req.url).searchParams, ["include"]);
+  const { id, country } = c.req.param();
+  const checked = checkCrop(id, country, c.req.query("include") ?? null);
+  if ("error" in checked) return reject("invalid_request", checked.error.message);
+  const found = await findCrop(await openCrop(envOf(c), c.get("log")), checked);
   return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
 });
 
