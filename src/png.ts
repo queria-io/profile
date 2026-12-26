@@ -76,7 +76,7 @@ export const elevationOf = ([r, g, b]: Rgb) => {
 };
 
 /**
- * 地形タイル (queria-io/elevation の docs/spec.md の Terrain tiles, version 1) の色を、傾斜 (度) と比高 (m) に戻す。
+ * 地形タイル (queria/elevation の main.tiles の terrain) の色を、傾斜 (度) と比高 (m) に戻す。
  * データの無い画素 (255, 0, 0) は null
  */
 export const terrainOf = ([r, g, b]: Rgb) =>

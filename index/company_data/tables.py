@@ -126,8 +126,10 @@ with notices as (
 select company_id, first(url order by priority, url) as website_url
 from candidates where regexp_matches(url, '^https?://[^\\s]+$') group by company_id"""
 
-# リンクの前に連絡を求めている会社
-NO_LINK = re.compile(r"^(株式会社)?GMO")
+# リンクの前に連絡か許可を求めている会社。no_link.txt は、公式サイトの利用規約にそう書いてある上場会社の法人番号
+# (2026 年 12 月に確認)。グループで同じ規約を使う会社は名前で見分ける
+NO_LINK = frozenset(Path(__file__).with_name("no_link.txt").read_text().split())
+NO_LINK_NAMES = re.compile(r"^(株式会社)?GMO")
 
 REPORTS = f"""
 select {ID} as company_id, list({{
@@ -188,7 +190,8 @@ def main(folder: Path) -> None:
         con.executemany("insert into links values (?, ?)", links)
         con.execute("create table no_link (company_id varchar)")
         con.executemany("insert into no_link values (?)",
-                        [(i,) for i, name, _ in companies if NO_LINK.match(unicodedata.normalize("NFKC", name))])
+                        [(i,) for i, name, _ in companies
+                         if i in NO_LINK or NO_LINK_NAMES.match(unicodedata.normalize("NFKC", name))])
         order = ", ".join(f"'{key}'" for key, _, _ in SECTIONS)
         con.execute(f"""copy (
             with sections as (

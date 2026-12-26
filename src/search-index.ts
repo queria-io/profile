@@ -10,6 +10,7 @@ import {
 
 import { search as area } from "./index-area.generated";
 import { search as company } from "./index-company.generated";
+import { search as crop } from "./index-crop.generated";
 import { search as point } from "./index-point.generated";
 import { search as similar } from "./index-similar.generated";
 import { search as us } from "./index-us.generated";
@@ -45,7 +46,13 @@ const transport = (bucket: R2Bucket, root: string, log: ReadLog) =>
  * 読み終えたものだけを覚える
  */
 const opener = <
-  const S extends typeof area | typeof company | typeof us | typeof point | typeof similar,
+  const S extends
+    | typeof area
+    | typeof company
+    | typeof us
+    | typeof point
+    | typeof similar
+    | typeof crop,
 >(
   name: string,
   search: S,
@@ -75,9 +82,11 @@ export const openCompany = opener("company", company);
 export const openUs = opener("us", us);
 export const openPoint = opener("point", point);
 export const openSimilar = opener("similar", similar);
+export const openCrop = opener("crop", crop);
 
 export type AreaIndex = Awaited<ReturnType<typeof openArea>>;
 export type CompanyIndex = Awaited<ReturnType<typeof openCompany>>;
 export type UsIndex = Awaited<ReturnType<typeof openUs>>;
 export type PointIndex = Awaited<ReturnType<typeof openPoint>>;
+export type CropIndex = Awaited<ReturnType<typeof openCrop>>;
 export type SimilarIndex = Awaited<ReturnType<typeof openSimilar>>;
