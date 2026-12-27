@@ -5,7 +5,7 @@ import { CITY_KEYS, SMALL_KEYS } from "../../src/columns.ts";
 import { dataset, host, output, select } from "../shared.ts";
 
 export default {
-  source: dataset("area_profile", {
+  source: dataset("area_profile", "profile", {
     cities: `select ${select(columnsOf(CITY, CITY_KEYS), ["fiscal_capacity_index"])} from indicators_by_city`,
     // 全国地方公共団体コードの無い行があるので、コードのある行だけの表を別に作る
     cities_with_local_government_code: `select ${select(columnsOf(CITY, CITY_KEYS), ["fiscal_capacity_index"])}
@@ -16,7 +16,6 @@ export default {
         list({ reference_date: reference_date, population: population, households: households } order by reference_date) as history
       from population_by_area group by area_code, source`,
   }),
-  schema: "profile",
   indexes: {
     cities: { byCode: exact("city_code") },
     cities_with_local_government_code: { byCode: exact("local_government_code") },

@@ -10,7 +10,6 @@ export default {
     countries: "select * from countries",
     cities: "select * from cities",
   }),
-  schema: "housing",
   indexes: {
     places: { byPage: exact("page_key") },
     countries: { byCountry: exact("country") },

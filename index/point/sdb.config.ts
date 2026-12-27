@@ -16,7 +16,7 @@ const at = { at: covers("geometry") };
 const atIn = (buckets: number) => ({ at: covers("geometry", { layout: { buckets } }) });
 
 export default {
-  source: dataset("point_profile", {
+  source: dataset("point_profile", "main", {
     use_district: `select use_district_code, use_district, floor_area_ratio, building_coverage_ratio, as_of, ${GEOMETRY}
       from use_district`,
     flood: inundation("flood", "river_name,"),
@@ -32,7 +32,6 @@ export default {
     liquefaction:
       "select mesh_code, landform, liquefaction_level, liquefaction_note from liquefaction",
   }),
-  schema: "main",
   indexes: {
     use_district: at,
     flood: at,

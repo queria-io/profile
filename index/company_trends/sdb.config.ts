@@ -7,7 +7,6 @@ import { host, output, tables } from "../shared.ts";
 
 export default {
   source: tables({ companies: "select * from companies" }),
-  schema: "company_trends",
   indexes: { companies: { byKey: exact("page_key") } },
   host: host("company_trends"),
   output: output("company_trends"),

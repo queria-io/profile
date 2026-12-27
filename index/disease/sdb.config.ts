@@ -6,7 +6,6 @@ import { host, output, tables } from "../shared.ts";
 
 export default {
   source: tables({ diseases: "select * from diseases", lists: "select * from lists" }),
-  schema: "disease",
   indexes: { diseases: { byPage: exact("page_key") }, lists: { byCountry: exact("list_key") } },
   host: host("disease"),
   output: output("disease"),

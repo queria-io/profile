@@ -12,7 +12,6 @@ export default {
     hospitals: "select * from hospitals",
     lists: "select * from lists",
   }),
-  schema: "facility_page",
   indexes: {
     schools: { byId: exact("id") },
     stations: { byId: exact("id") },

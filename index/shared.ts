@@ -11,10 +11,16 @@ import { views } from "static-db-builder/source/views";
 
 const { DATA_URL = "https://data.queria.io/", FIXTURE_DIR, FIXTURE_INDEX_DIR } = process.env;
 
-/** データセット queria/<name> の表から、SQL で索引の表を作る。テストは FIXTURE_DIR/<name>/ の Parquet を読む */
-export const dataset = (name: string, queries: Record<string, string>): SourcePlugin =>
+/** データセット queria/<name> の schema の表から、SQL で索引の表を作る。テストは FIXTURE_DIR/<name>/ の Parquet を読む */
+export const dataset = (
+  name: string,
+  schema: string,
+  queries: Record<string, string>,
+): SourcePlugin =>
   views(
-    FIXTURE_DIR ? folder(join(FIXTURE_DIR, name)) : fdl(`${DATA_URL}datasets/queria/${name}/`),
+    FIXTURE_DIR
+      ? folder(join(FIXTURE_DIR, name))
+      : fdl(`${DATA_URL}datasets/queria/${name}/`, { schema }),
     queries,
   );
 
