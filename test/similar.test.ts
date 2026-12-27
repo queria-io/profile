@@ -95,8 +95,8 @@ describe("similar areas", () => {
   });
 });
 
-describe("similar areas in the United States", () => {
-  type UsBody = {
+describe("similar areas in other countries", () => {
+  type WorldBody = {
     area: AreaRef;
     results: {
       area: { code: string; name: string; country: string; latitude: number; longitude: number };
@@ -105,7 +105,7 @@ describe("similar areas in the United States", () => {
     source: { dataset: string };
   };
   const us = async (code: string, query = "") =>
-    (await (await get(code, `?country=US${query}`)).json()) as UsBody;
+    (await (await get(code, `?country=US${query}`)).json()) as WorldBody;
 
   it("returns only areas of the United States, nearest first, with a name and a point", async () => {
     const b = await us(HIRAKAWACHO);
@@ -131,11 +131,31 @@ describe("similar areas in the United States", () => {
       us(HIRAKAWACHO, "&limit=3"),
       ...["people", "shops", "access"].map((by) => us(HIRAKAWACHO, `&limit=3&by=${by}`)),
     ]);
-    const lower = (await (await get(HIRAKAWACHO, "?country=us&limit=3")).json()) as UsBody;
+    const lower = (await (await get(HIRAKAWACHO, "?country=us&limit=3")).json()) as WorldBody;
     expect(lower).toEqual(all);
     for (const b of [people, shops, access]) {
       expect(b.results).toHaveLength(3);
       expect(b.results[0].distance).toBeLessThanOrEqual(all.results[0].distance);
+    }
+  });
+
+  it("returns only areas of England and Wales when the country is GB", async () => {
+    const queries = ["", "&by=people", "&by=shops", "&by=access"];
+    const bodies = await Promise.all(
+      queries.map(
+        async (q) => (await (await get(HIRAKAWACHO, `?country=GB${q}`)).json()) as WorldBody,
+      ),
+    );
+    for (const { source, results } of bodies) {
+      expect(source.dataset).toBe("queria/world_area_profile");
+      expect(results).toHaveLength(10);
+      const distances = results.map((r) => r.distance);
+      expect(distances).toEqual([...distances].sort((x, y) => x - y));
+      for (const { area } of results) {
+        expect(area).toMatchObject({ level: "lsoa", name: "Westminster, London", country: "GB" });
+        expect(area.code).toMatch(/^E010047\d\d$/);
+        expect(area.latitude).toBeCloseTo(51.51, 0);
+      }
     }
   });
 
