@@ -1,4 +1,4 @@
-"""テストのデータ (test/fixture/) の、地域・法人・米国企業・日米の地域の表を作る。
+"""テストのデータ (test/fixture/) の、地域・法人・米国企業・日本・米国・英国の地域の表を作る。
 
 area_profile・company_profile・us_filings・world_area_profile から数行を取り出し、表ごとに 1 つの Parquet に書く。
 index/fixture.ts がここから索引を作る。
@@ -22,8 +22,8 @@ ROOT = "https://data.queria.io/datasets/queria/"
 # つくば市・横浜市・横浜市鶴見区・特別区部・千代田区と、その町丁目の一部
 CITY_CODES = ["08220", "14100", "14101", "13100", "13101"]
 SMALL_AREA = "key_code LIKE '08220%' OR key_code LIKE '13101%'"
-# 上の町丁目と、サンフランシスコ郡の block group の一部
-WORLD_AREA = "country_code = 'JP' AND area_code LIKE '13101%' OR country_code = 'US' AND area_code LIKE '060750______'"
+# 上の町丁目と、サンフランシスコ郡の block group の一部、ロンドンのウェストミンスターの LSOA の一部
+WORLD_AREA = "country_code = 'JP' AND area_code LIKE '13101%' OR country_code = 'US' AND area_code LIKE '060750______' OR country_code = 'GB' AND area_code BETWEEN 'E01004700' AND 'E01004749'"
 # 下 3 桁が 771 の法人 (トヨタ自動車を含む 1 つの shard)
 COMPANIES = "legal_entity_number LIKE '%771'"
 # 下 3 桁が 193 の米国企業 (2009 年度を訂正した Apple を含む 1 つの shard)
