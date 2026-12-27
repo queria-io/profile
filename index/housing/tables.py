@@ -14,6 +14,7 @@ countries.parquet は国ごとの住宅価格・政策金利・返済の負担�
 - 米国: 持ち家の価格の中央値 (持ち主が答えた額) と世帯所得の中央値。2020〜2024 年の調査
 - 日本: 2020〜2024 年に売買された一戸建て (土地と建物) の価格の中央値と、世帯の年収の中央値。
   年収は階級ごとの世帯数 (2023 年) から、階級の中では均等に分布するとみなして求める
+米国は、州と郡ごとの価格の推移 (FHFA の指数) も持つ。指数は変化だけを表し、価格の高さは比べられない。
 家賃は、米国は光熱費を含む月額の中央値、日本は 1 畳当たりの家賃に借家 1 戸の畳数を掛けた月額の平均。
 """
 
@@ -29,6 +30,7 @@ import queria
 TRADE_YEARS = (2020, 2024)
 SURVEY_YEAR = 2023
 TREND_FROM = "1970-01-01"
+CHANGE_YEARS = 10
 CITIES = 20
 # 売買がこれより少ない地域は、中央値を出さずに件数だけを出す
 MIN_TRADES = 10
@@ -79,6 +81,10 @@ QUERIES = {
         join {ACS.format("b25002")} o using (geo_id)
         where v.area_level in ('nation', 'state', 'county')
             or (v.area_level = 'place' and p.B01003_001E > 500000)""",
+    "us_prices": """
+        select area_level, area_code as code, year, price_index, price_index_2000_base
+        from fhfa.house_prices.indexes_by_area_annual
+        where area_level in ('nation', 'state', 'county')""",
     "prices": f"""
         select iso2_code as country, price_type, period_start, value from bis.statistics.residential_property_prices
         where iso2_code in ('JP', 'US') and measure = 'index' and period_start >= '{TREND_FROM}'""",
@@ -165,18 +171,28 @@ PLACES = f"""
     from us
     qualify area_level <> 'place' or row_number() over (partition by area_level order by population desc) <= {CITIES};
 
+    -- 10 年間の変化は、どの地域も同じ年どうしで比べる
+    create table us_price_histories as
+    with latest as (select max(year) as year from us_prices)
+    select case when area_level = 'nation' then '' else code end as code,
+        max(price_index) filter (p.year = latest.year) / max(price_index) filter (p.year = latest.year - {CHANGE_YEARS}) - 1 as price_change,
+        list({{year: p.year, value: price_index_2000_base}} order by p.year)
+            filter (area_level <> 'county' and price_index_2000_base is not null) as price_history
+    from us_prices p, latest group by area_level, p.code;
+
     create table measured as
     select country, code, parent, level, name, price::double as price, trades::bigint as trades,
         apartment_price::double as apartment_price, apartment_trades::bigint as apartment_trades,
         income::double as income, rent::double as rent,
         price / income as price_to_income, apartment_price / income as apartment_price_to_income,
-        rent * 12 / income as rent_to_income, owner_share, vacancy_share
-    from areas;
+        rent * 12 / income as rent_to_income, owner_share, vacancy_share, price_change, price_history
+    from areas left join (select 'US' as country, * from us_price_histories) using (country, code);
 """
 
 COLUMNS = [
     "code", "name", "price", "trades", "apartment_price", "apartment_trades", "income", "rent",
     "price_to_income", "apartment_price_to_income", "rent_to_income", "owner_share", "vacancy_share",
+    "price_change",
 ]  # fmt: skip
 STRUCT = "{" + ", ".join(f"{c}: {c}" for c in COLUMNS) + "}"
 
@@ -187,7 +203,7 @@ OUTPUTS = {
             from measured where level in ('region', 'local') group by all
         )
         select m.country || case when m.code = '' then '' else '/' || m.code end as page_key, m.country,
-            {", ".join(f"m.{c}" for c in COLUMNS)}, children
+            {", ".join(f"m.{c}" for c in COLUMNS)}, price_history, children
         from measured m join children using (country, code)
         where level in ('country', 'region') order by page_key""",
     "countries": """

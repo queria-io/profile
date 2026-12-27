@@ -382,7 +382,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 | `fishery_forestry` | `e_stat` | 水産物と林産物 (丸太・きのこ) の生産量の推移・都道府県ごとの生産量・漁業と養殖の別や用途ごとの量・物価・家計の購入量を、種類・品目の ID・国の組 (`fishery/pacific-saury/JP`) で。種類と国 (`fishery/JP`) か都道府県 (`fishery/JP/01`) で、その地域の品目の一覧。元の表は `index/fishery_forestry/tables.py` が作る |
 | `policy` | `e_gov`・`kokkai`・`rssystem` | 法令の改正・根拠にする国の事業・国会の発言を法令 ID で、国の事業の予算・支出先・根拠法令・国会の発言を予算事業 ID で。法令と事業の候補を名前の一部で、上位 50 件を順位の種類 (`laws/speeches` など) で。元の表は `index/policy/tables.py` が作る |
 | `facility_page` | `mext`・`nlftp`・`mhlw`・`area_profile`・`reinfolib` など | 学校を学校コードで、駅を駅グループコードで、病院を医療機関コードで。1 件に周辺の人口・地価・災害の想定と近くの施設をまとめる。`lists` は種類と地域ごとの一覧。元の表は `index/facility_page/tables.py` が作る |
-| `housing` | `reinfolib`・`e_stat`・`us_census`・`bis` | 住宅の価格・家賃・所得と、価格が年収の何年分かを、国 (`US`) か、国と州・都道府県の組 (`US/06`・`JP/13`) で。その下の地域の一覧も持つ。住宅価格・政策金利・返済の負担の推移を国で。大都市の一覧は丸ごと。元の表は `index/housing/tables.py` が作る |
+| `housing` | `reinfolib`・`e_stat`・`us_census`・`fhfa`・`bis` | 住宅の価格・家賃・所得と、価格が年収の何年分かを、国 (`US`) か、国と州・都道府県の組 (`US/06`・`JP/13`) で。その下の地域の一覧と、米国は 10 年間の価格の変化と州ごとの推移も持つ。住宅価格・政策金利・返済の負担の推移を国で。大都市の一覧は丸ごと。元の表は `index/housing/tables.py` が作る |
 | `wikidata` | `wikidata` | Wikidata の項目の ID を、プロパティと公的な番号の組 (`P3225/<法人番号>` など) で。項目の名前・説明・公式サイト・Wikipedia の記事を、項目の ID で |
 | `us` | `us_filings` | 財務を CIK で |
 | `point` | `point_profile` | 用途地域・洪水・内水・高潮・津波・土砂災害を点で、液状化を 250m メッシュコードで。`coverage` は丸ごと |
