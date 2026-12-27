@@ -1,6 +1,6 @@
-// 索引を作り直して R2 に置く: node index/deploy.ts <area|similar|similar_world|company|company_page|company_screener|company_data|company_trends|crop|crop_world|disease|fishery_world|fishery_forestry|policy|facility_page|us|wikidata|point>
+// 索引を作り直して R2 に置く: node index/deploy.ts <area|similar|similar_world|company|company_page|company_screener|company_data|company_trends|crop|crop_world|disease|fishery_world|fishery_forestry|policy|facility_page|housing|us|wikidata|point>
 // 使っている索引がデータセットの最新のバージョンなら何もしない。
-// tables.py があるもの (company_data・company_trends・crop・disease・fishery_forestry・policy・facility_page) は多くの表から作るので、毎回作り直す (元の表は TABLES_DIR にある)
+// tables.py があるもの (company_data・company_trends・crop・disease・fishery_forestry・policy・facility_page・housing) は多くの表から作るので、毎回作り直す (元の表は TABLES_DIR にある)
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
@@ -28,6 +28,7 @@ const FROM_TABLES = [
   "fishery_forestry",
   "policy",
   "facility_page",
+  "housing",
 ];
 
 const isIndex = (name: string): name is keyof typeof DATASETS => Object.hasOwn(DATASETS, name);
