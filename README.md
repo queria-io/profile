@@ -30,6 +30,10 @@ curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/co
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/companies/1180301018771/relations?relation=subsidiary,affiliate&min_ratio=0.2"
 # 指標の組が近い町丁目
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/areas/13101008002/similar?limit=5"
+# 店のにぎわいだけで比べる (by は people・shops・access)
+curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/areas/13101008002/similar?by=shops"
+# 米国の地域から探す。名前と、地域の中の点の座標を返す
+curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/areas/13101008002/similar?country=US&limit=5"
 # 野菜の収穫量・物価・輸入量と産地。推移や輸入元は include で足す
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/crops/cabbages/jp?include=harvest_history,imports"
 # 100 件までまとめて
@@ -42,7 +46,7 @@ curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/po
 curl -H "Authorization: Bearer $QUERIA_API_KEY" -H "Content-Type: application/json" -X POST https://profile.queria.io/v1/points/batch -d '{"points":[{"latitude":36.0825,"longitude":140.1114}],"include":"landslide,liquefaction"}'
 ```
 
-未定義のクエリパラメータや POST の JSON キーがあると、API はリクエスト全体に HTTP 400 (`invalid_request`) を返します。`points` 配列の各地点のキーも検査します。
+未定義のクエリパラメータや POST の JSON キーがあると、API はリクエスト全体に HTTP 400 (`invalid_request`) を返します。同じクエリパラメータを 2 回以上渡したときも同じです。複数の値は `include=seasons,cities` のようにカンマで区切ります。`points` 配列の各地点のキーも検査します。
 
 API キーは `Authorization: Bearer` で渡します。`key` のクエリで渡せるのは、呼び出し元の Origin を登録したブラウザ用のキーだけです。キーは [queria.io](https://queria.io/settings/developer-keys) でログインして発行します。呼び出しの回数の上限は、無料のキーが 1 分に 300 回・1 日 5 万回、Pro のキーが 1 分に 3,000 回です。無料のキーで結果を公開するときは、応答の `source.attribution` も表示してください。
 

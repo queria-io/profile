@@ -89,6 +89,26 @@ describe("地点", () => {
     },
   );
 
+  it("2 つ目のリクエストは、索引・標高・境界のタイルを拠点のキャッシュから読む", async () => {
+    const kept = new Map<string, Response>();
+    const CACHE = {
+      match: async (url: RequestInfo | URL) => kept.get(String(url))?.clone(),
+      put: async (url: RequestInfo | URL, res: Response) => void kept.set(String(url), res),
+    };
+    const ask = async () => {
+      const log = { reads: 0, bytes: 0 };
+      const sources = pointSources({ ...env, CACHE }, log);
+      const include = new Set(["landslide", "liquefaction", "terrain"]);
+      const found = await findPoint(sources, 139.831455, 35.679165, log, include);
+      return { found, reads: log.reads };
+    };
+    const [first, second] = [await ask(), await ask()];
+    expect(first.reads).toBeGreaterThan(0);
+    expect(second.reads).toBe(0);
+    expect(second.found).toEqual(first.found);
+    expect([...kept.keys()].some((url) => url.includes("/current/"))).toBe(false);
+  });
+
   it("1 つのリクエストの中で同じファイルを 2 度読まない", async () => {
     const read = vi.fn<(key: string) => void>();
     const counted = (bucket: R2Bucket) =>
@@ -191,6 +211,18 @@ describe("地点", () => {
     expect((await get(139.831455, 35.679165)).elevation.value).toEqual({ elevation: -1.61 });
     // 海だけのタイルは国土地理院が配っていない
     expect((await get(139.85, 35.6)).elevation).toMatchObject({ value: null, covered: false });
+  });
+
+  it.each([
+    [0, 90],
+    [0, -90],
+    [139, -86],
+    [180, 35],
+    [-180, 35],
+  ])("経度 %s・緯度 %s: 標高のタイルの範囲の外は covered を false にする", async (lng, lat) => {
+    const { elevation: height, terrain } = await get(lng, lat, "terrain");
+    expect(height).toMatchObject({ value: null, covered: false });
+    expect(terrain).toMatchObject({ value: null, covered: false });
   });
 
   it("傾斜と比高: 地形タイルの点を含む画素の値を返す", async () => {

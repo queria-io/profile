@@ -1,6 +1,6 @@
-// 索引を作り直して R2 に置く: node index/deploy.ts <area|similar|company|company_page|company_data|crop|crop_world|fishery_forestry|policy|facility_page|us|point>
+// 索引を作り直して R2 に置く: node index/deploy.ts <area|similar|similar_world|company|company_page|company_screener|company_data|company_trends|crop|crop_world|disease|fishery_world|fishery_forestry|policy|facility_page|housing|us|wikidata|point>
 // 使っている索引がデータセットの最新のバージョンなら何もしない。
-// tables.py があるもの (company_data・crop・fishery_forestry・policy・facility_page) は多くの表から作るので、毎回作り直す (元の表は TABLES_DIR にある)
+// tables.py があるもの (company_data・company_trends・crop・disease・fishery_forestry・policy・facility_page・housing) は多くの表から作るので、毎回作り直す (元の表は TABLES_DIR にある)
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
@@ -11,14 +11,27 @@ import { host } from "./shared.ts";
 const DATASETS = {
   area: "area_profile",
   similar: "area_profile",
+  similar_world: "world_area_profile",
   company: "company_profile",
   company_page: "company_profile",
+  company_screener: "company_profile",
   crop_world: "fao",
+  fishery_world: "fao",
   us: "us_filings",
+  wikidata: "wikidata",
   point: "point_profile",
 };
 
-const FROM_TABLES = ["company_data", "crop", "fishery_forestry", "policy", "facility_page"];
+const FROM_TABLES = [
+  "company_data",
+  "company_trends",
+  "crop",
+  "disease",
+  "fishery_forestry",
+  "policy",
+  "facility_page",
+  "housing",
+];
 
 const isIndex = (name: string): name is keyof typeof DATASETS => Object.hasOwn(DATASETS, name);
 

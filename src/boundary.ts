@@ -10,6 +10,7 @@ import {
   type Source,
 } from "pmtiles";
 
+import type { Colo } from "./colo";
 import { contains } from "./geometry";
 import { type ReadLog } from "./parquet";
 import { shareReads } from "./share";
@@ -54,9 +55,9 @@ const codeAt = (tile: ArrayBuffer, layer: Level, fx: number, fy: number): string
 
 export type Areas = {
   prefecture_code: string | null;
-  /** 市区町村コード (5 桁)。政令指定都市は区のコード */
+  /** 今の市区町村コード (5 桁)。政令指定都市は区のコード */
   city_code: string | null;
-  /** 国勢調査の小地域コード */
+  /** 国勢調査 (令和 2 年) の小地域コード。頭 5 桁は調査の年の市区町村 */
   small_area_code: string | null;
 };
 
@@ -68,6 +69,7 @@ class R2Source implements Source {
     private readonly bucket: R2Bucket,
     private readonly key: string,
     private readonly log: ReadLog,
+    private readonly colo?: Colo,
   ) {}
 
   getKey(): string {
@@ -75,7 +77,12 @@ class R2Source implements Source {
   }
 
   getBytes(offset: number, length: number, _signal?: AbortSignal, etag?: string) {
-    return this.share(`${offset}-${length}-${etag}`, () => this.read(offset, length, etag));
+    return this.share(`${offset}-${length}-${etag}`, async () => {
+      if (!this.colo) return this.read(offset, length, etag);
+      // ファイル名に日付が入り、同じ名前で中身を替えないので、範囲だけで引く
+      const read = async () => (await this.read(offset, length)).data;
+      return { data: await this.colo(`${this.key}?${offset}-${length}`, read) };
+    });
   }
 
   private async read(offset: number, length: number, etag?: string) {
@@ -114,28 +121,46 @@ export const urlBucket = (base: string): R2Bucket =>
 const cache = new ResolvedValueCache(25, undefined);
 
 /** 境界タイルを開く。1 つのリクエストの中で使い回す */
-export const openBoundaries = (bucket: R2Bucket, key: string, log: ReadLog) =>
-  new PMTiles(new R2Source(bucket, key, log), cache);
+export const openBoundaries = (bucket: R2Bucket, key: string, log: ReadLog, colo?: Colo) =>
+  new PMTiles(new R2Source(bucket, key, log, colo), cache);
+
+/** 市区町村のタイルに載っている code の全部 */
+const codesIn = (tile: ArrayBuffer, layer: Level): ReadonlySet<string> => {
+  const found = new VectorTile(new PbfReader(tile)).layers[layer];
+  return new Set(
+    Array.from({ length: found?.length ?? 0 }, (_, i) => String(found.feature(i).properties.code)),
+  );
+};
 
 /**
- * 点の入る都道府県・市区町村・小地域。小地域のコードは頭 5 桁が市区町村、頭 2 桁が都道府県なので、
- * 小地域が当たればそれだけで 3 つ埋まる。海沿いなど小地域に入らない点だけ、市区町村・都道府県のタイルを読む
+ * 小地域のコードの頭 5 桁は、国勢調査の年の市区町村。そのあとに再編された市区町村 (2024 年の浜松市の区) では
+ * 今のコードと合わないので、市区町村の境界に載っているときだけ使い、載っていなければ点が入る市区町村を使う
  */
-export const resolveAreas = async (archive: PMTiles, lng: number, lat: number): Promise<Areas> => {
+const currentCity = (small: string | null, tile: ArrayBuffer | null, t: TilePoint) => {
+  const surveyed = small?.slice(0, 5) ?? null;
+  if (tile === null) return surveyed;
+  if (surveyed !== null && codesIn(tile, "city").has(surveyed)) return surveyed;
+  return codeAt(tile, "city", t.fx, t.fy) ?? surveyed;
+};
+
+/** 点の入る都道府県・市区町村・小地域。どちらにも入らない点だけ、都道府県のタイルも読む */
+export const resolveAreas = async (
+  archive: Pick<PMTiles, "getZxy">,
+  lng: number,
+  lat: number,
+): Promise<Areas> => {
+  const read = async ({ z, x, y }: TilePoint) => (await archive.getZxy(z, x, y))?.data ?? null;
   const at = async (level: Level) => {
     const t = tilePoint(lng, lat, LEVEL_ZOOM[level]);
-    const tile = (await archive.getZxy(t.z, t.x, t.y))?.data;
+    const tile = await read(t);
     return tile ? codeAt(tile, level, t.fx, t.fy) : null;
   };
-  const small = await at("small_area");
-  if (small) {
-    return {
-      prefecture_code: small.slice(0, 2),
-      city_code: small.slice(0, 5),
-      small_area_code: small,
-    };
-  }
-  const city = await at("city");
-  if (city) return { prefecture_code: city.slice(0, 2), city_code: city, small_area_code: null };
-  return { prefecture_code: await at("prefecture"), city_code: null, small_area_code: null };
+  const t = tilePoint(lng, lat, LEVEL_ZOOM.city);
+  const [small, cityTile] = await Promise.all([at("small_area"), read(t)]);
+  const city = currentCity(small, cityTile, t);
+  return {
+    prefecture_code: city?.slice(0, 2) ?? (await at("prefecture")),
+    city_code: city,
+    small_area_code: small,
+  };
 };
