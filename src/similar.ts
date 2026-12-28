@@ -19,17 +19,24 @@ export type By = keyof typeof SIMILAR_BY;
 export const BY = Object.keys(SIMILAR_BY).filter((k): k is By => k in SIMILAR_BY);
 
 /** The countries to look for similar areas in. JP compares towns of Japan with each other */
-export const COUNTRIES = ["JP", "US"] as const;
+export const COUNTRIES = ["JP", "US", "GB"] as const;
 export type Country = (typeof COUNTRIES)[number];
+export type WorldCountry = Exclude<Country, "JP">;
+
+/** The kind of area each country is divided into. GB covers England and Wales */
+export const WORLD_LEVELS = { US: "block_group", GB: "lsoa" } as const satisfies Record<
+  WorldCountry,
+  string
+>;
 
 export type Request = { limit: number; by: By | null; country: Country };
 
 /** An area of a country other than Japan */
 export type WorldArea = {
   code: string;
-  level: "block_group";
+  level: (typeof WORLD_LEVELS)[WorldCountry];
   name: string;
-  country: Exclude<Country, "JP">;
+  country: WorldCountry;
   latitude: number;
   longitude: number;
 };
@@ -60,7 +67,7 @@ export const checkRequest = (
   const aspect = by === null ? null : BY.find((k) => k === by);
   if (aspect === undefined) return invalid(`by must be one of ${BY.join(", ")}`);
   const place = country === null ? "JP" : COUNTRIES.find((k) => k === country.toUpperCase());
-  if (place === undefined) return invalid(`country must be ${COUNTRIES.join(" or ")}`);
+  if (place === undefined) return invalid(`country must be one of ${COUNTRIES.join(", ")}`);
   return { limit: n, by: aspect, country: place };
 };
 
@@ -125,34 +132,39 @@ export const findSimilar = async (
   };
 };
 
-/** The nearest areas of the United States, nearest first. A town with no vector gets no results */
-export const findSimilarInUs = async (
-  { db, version }: SimilarWorldIndex,
+/** The search of the country that compares the indicators of the aspect */
+const worldSearchOf = ({ db }: SimilarWorldIndex, country: WorldCountry, by: By | null) =>
+  ({
+    US: { all: db.us, people: db.us_people, shops: db.us_shops, access: db.us_access },
+    GB: { all: db.gb, people: db.gb_people, shops: db.gb_shops, access: db.gb_access },
+  })[country][by ?? "all"];
+
+/** The nearest areas of another country, nearest first. A town with no vector gets no results */
+export const findSimilarAbroad = async (
+  world: SimilarWorldIndex,
   areas: AreaIndex,
   code: string,
-  { limit, by }: Pick<Request, "limit" | "by">,
+  { limit, by, country }: Omit<Request, "country"> & { country: WorldCountry },
 ): Promise<Similar | Failure> => {
-  const source = sourceOf("queria/world_area_profile", version);
+  const source = sourceOf("queria/world_area_profile", world.version);
   const [[own], found] = await Promise.all([
-    db.towns.byCode(code),
+    world.db.towns.byCode(code),
     withoutVector(areas, code, source),
   ]);
   if ("error" in found || !own) return found;
   const features = numbers(own.features);
-  const hits = await (by === null
-    ? db.us.nearest(features, { limit })
-    : { people: db.us_people, shops: db.us_shops, access: db.us_access }[by].nearest(
-        SIMILAR_WORLD_BY[by].map((i) => features[i]),
-        { limit },
-      ));
+  const hits = await worldSearchOf(world, country, by).nearest(
+    by === null ? features : SIMILAR_WORLD_BY[by].map((i) => features[i]),
+    { limit },
+  );
   return {
     ...found,
     results: hits.map(({ row, distance }) => ({
       area: {
         code: row.area_code,
-        level: "block_group",
+        level: WORLD_LEVELS[country],
         name: row.name,
-        country: "US",
+        country,
         latitude: row.latitude,
         longitude: row.longitude,
       },

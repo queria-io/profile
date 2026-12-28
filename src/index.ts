@@ -23,7 +23,7 @@ import {
   openSimilarWorld,
   openUs,
 } from "./search-index";
-import { checkRequest as checkSimilar, findSimilar, findSimilarInUs } from "./similar";
+import { checkRequest as checkSimilar, findSimilar, findSimilarAbroad } from "./similar";
 
 export type Env = PointEnv &
   ApiBindings & {
@@ -226,9 +226,12 @@ app.get("/v1/areas/:code/similar", async (c) => {
   const [env, log] = [envOf(c), c.get("log")];
   const areas = () => openArea(env, log);
   const found =
-    checked.country === "US"
-      ? await findSimilarInUs(await openSimilarWorld(env, log), await areas(), code, checked)
-      : await findSimilar(await openSimilar(env, log), areas, code, checked);
+    checked.country === "JP"
+      ? await findSimilar(await openSimilar(env, log), areas, code, checked)
+      : await findSimilarAbroad(await openSimilarWorld(env, log), await areas(), code, {
+          ...checked,
+          country: checked.country,
+        });
   return "error" in found ? reject(found.error.code, found.error.message) : c.json(found);
 });
 
