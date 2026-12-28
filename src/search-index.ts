@@ -2,10 +2,10 @@
 // 索引はデータセットごとに 1 つで、今使うバージョンは索引の current/ が指す。sdb deploy で切り替えると、Worker の
 // デプロイなしで読む先が替わる。検索の結果の型は、索引と一緒に作られる src/index-*.generated.ts が決める
 import {
+  type ClientOptions,
   createClient,
   loadManifest,
   type Manifest,
-  type Transport,
 } from "static-db-builder/client";
 
 import { search as area } from "./index-area.generated";
@@ -60,7 +60,7 @@ const transport = (env: IndexEnv, root: string, log: ReadLog) => {
           return count(object);
         }),
       ),
-  } satisfies Transport;
+  } satisfies Pick<ClientOptions, "files" | "range">;
 };
 
 /**
@@ -86,7 +86,7 @@ const opener = <
   return async (env: IndexEnv, log: ReadLog) => {
     const io = transport(env, `${name}/`, log);
     const load = async () => {
-      const manifest = await loadManifest(search.destination, io.files);
+      const manifest = await loadManifest(search, io);
       loaded = { manifest, at: Date.now() };
       return manifest;
     };

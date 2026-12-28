@@ -55,7 +55,7 @@ const LISTED_BY_AREA = `
   group by area_code`;
 
 export default {
-  source: dataset("company_profile", {
+  source: dataset("company_profile", "profile", {
     pages: `select ${PAGE} from company_pages`,
     names: `select ${LISTED} from company_names`,
     // 名前と同じ英語名 (米国の会社) は names で引けるので、違うものだけにする
@@ -64,12 +64,11 @@ export default {
     rankings: `select ${RANKING} from company_rankings`,
     listed: LISTED_BY_AREA,
   }),
-  schema: "profile",
   indexes: {
     pages: { byKey: exact("page_key") },
     names: { search: partOf("name") },
     english_names: { search: partOf("name_en") },
-    tickers: { byTicker: prefix("ticker") },
+    tickers: { byTicker: prefix("ticker", { normalize: [] }) },
     rankings: { byKey: exact("ranking_key") },
     listed: { byArea: exact("area_code") },
   },

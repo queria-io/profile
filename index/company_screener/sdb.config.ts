@@ -24,7 +24,7 @@ const RATIOS = [
 ];
 
 export default {
-  source: dataset("company_profile", {
+  source: dataset("company_profile", "profile", {
     companies: `select ${select([
       "country",
       "company_id",
@@ -39,7 +39,6 @@ export default {
       number_of_employees::double as number_of_employees, source_url
       from company_comparison`,
   }),
-  schema: "profile",
   indexes: { companies: { all: all({ order: ["country", "company_id"] }) } },
   host: host("company_screener"),
   output: output("company_screener"),

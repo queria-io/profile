@@ -103,7 +103,7 @@ const BASE = `
   world as (select product_id, year, ${AMOUNTS} from catches group by product_id, year)`;
 
 export default {
-  source: dataset("fao", {
+  source: dataset("fao", "fisheries", {
     worlds: `
       with ${BASE},
       totals as (
@@ -135,7 +135,6 @@ export default {
       from amounts a left join ranked r using (product_id, country, year)
       group by a.product_id, a.country having sum(a.production_t) > 0 order by page_key`,
   }),
-  schema: "fisheries",
   indexes: {
     worlds: { byProduct: exact("product_id") },
     nations: { byPage: exact("page_key") },

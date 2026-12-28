@@ -9,7 +9,7 @@ import { dataset, host, output } from "../shared.ts";
 const PROPERTIES = ["P300", "P429", "P3225", "P11127", "P8610", "P13179"];
 
 export default {
-  source: dataset("wikidata", {
+  source: dataset("wikidata", "items", {
     // 同じ番号の項目が 2 つ以上あることがある。どれが正しいかは決めず、全部を持つ
     identifiers: `
       select property || '/' || value as identifier_key, list(id order by id) as item_ids
@@ -37,7 +37,6 @@ export default {
       from items left join websites using (id) left join articles using (id) left join descriptions using (id)
       order by id`,
   }),
-  schema: "items",
   indexes: {
     identifiers: { byKey: exact("identifier_key") },
     items: { byId: exact("id") },
