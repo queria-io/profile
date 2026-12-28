@@ -11,15 +11,26 @@ description: |-
 
   出典：「国土数値情報（洪水浸水想定区域・内水浸水想定区域・高潮浸水想定区域・津波浸水想定・土砂災害警戒区域・行政区域）」（国土交通省）、「不動産情報ライブラリ（都市計画決定GISデータ・地形区分に基づく液状化の発生傾向図）」（国土交通省）。Queria が加工したものです。
 topics:
-  - 地点
-  - 用途地域
-  - 浸水想定区域
-  - 洪水
-  - 高潮
-  - 津波
-  - 土砂災害
-  - 液状化
-  - ハザード
+  ja:
+    - 地点
+    - 用途地域
+    - 浸水想定区域
+    - 洪水
+    - 高潮
+    - 津波
+    - 土砂災害
+    - 液状化
+    - ハザード
+  en:
+    - locations
+    - zoning districts
+    - flood inundation areas
+    - river flooding
+    - storm surges
+    - tsunamis
+    - landslides
+    - liquefaction
+    - hazards
 language: ja
 licenses:
   - JP-MLIT-NLFTP
