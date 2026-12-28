@@ -169,8 +169,8 @@ QUERIES = {
         from mhlw.drugs.prescriptions_by_sex_and_age
         where therapeutic_category_code in ({CATEGORIES}) and unit = '錠' group by all""",
     "world": f"""
-        select indicator_id, country_code, c.iso2_code, c.is_aggregate, year, value
-        from worldbank.wdi.observations join worldbank.ppp.countries c using (country_code)
+        select indicator_id, area_code, c.iso2_code, c.is_aggregate, year, value
+        from worldbank.wdi.observations join worldbank.ppp.countries c using (area_code)
         where indicator_id in ({quoted(each("world"))}) and value is not null
         qualify year = max(year) over (partition by indicator_id)""",
 }
@@ -366,8 +366,8 @@ ROWS = """
     ),
     world_rows as (
         select indicator_id as world, max(year) as world_year,
-            list({country: case when country_code = 'WLD' then 'WLD' else iso2_code end, value: value} order by value desc)
-                filter (not is_aggregate or country_code = 'WLD') as countries
+            list({country: case when area_code = 'WLD' then 'WLD' else iso2_code end, value: value} order by value desc)
+                filter (not is_aggregate or area_code = 'WLD') as countries
         from world group by all
     )
     select disease_id || '/JP' as page_key, d.position, disease_id, 'JP' as country, name_ja, name_en, other_names, icd10,
