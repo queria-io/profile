@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["duckdb", "queria"]
+# dependencies = ["duckdb>=2.0"]
 # ///
 """水産物と林産物のページに出す表を作る。
 
@@ -13,6 +13,7 @@ products.parquet は品目 1 つ・国 1 つごとに 1 行、areas.parquet は�
 VERSION には、読んだ e_stat のバージョンを書く (索引の sourceVersion になる)。
 """
 
+import json
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -21,7 +22,6 @@ from pathlib import Path
 from urllib.request import urlopen
 
 import duckdb
-import queria
 
 SEA, SEA_FARM, INLAND, INLAND_FARM = "海面漁業", "海面養殖業", "内水面漁業", "内水面養殖業"
 
@@ -155,7 +155,7 @@ FOREST = [
     item("wood-ear-mushrooms", "きくらげ", "Wood ear mushrooms", mushroom("きくらげ類", "生きくらげ類", "乾きくらげ類"), others=["木耳"]),
 ]  # fmt: skip
 
-VERSION_URL = "https://data.queria.io/datasets/queria/e_stat/refs/heads/main"
+E_STAT = "https://data.queria.io/datasets/queria/e_stat"
 CPI = "e_stat.cpi.price_indexes_by_item"
 RETAIL = "e_stat.retail_price.average_prices_by_item_and_city_annual"
 HOUSEHOLD = "e_stat.household.{}_by_item"
@@ -221,14 +221,22 @@ QUERIES = {
 }
 
 
-def read(name, folder):
+def latest_commit():
+    """公開中のいちばん新しいバージョンの ID"""
+    releases = json.load(urlopen(f"{E_STAT}/datapackage.json"))["resources"]
+    readable = [r for r in releases if not r.get("fdl:withdrawn")]
+    return max(readable, key=lambda r: [int(n) for n in r["fdl:version"].split(".")])["fdl:commit"]
+
+
+def read(name, commit, folder):
+    """表ごとに別の接続で、同じバージョンの e_stat を読む"""
     path = Path(folder) / f"{name}.parquet"
-    queria.connect().sql(QUERIES[name]).write_parquet(str(path))
+    db = duckdb.connect()
+    db.execute("install httpfs; load httpfs; install iceberg; load iceberg")
+    db.execute(f"attach 'e_stat' (type iceberg, endpoint '{E_STAT}/rest/{commit}', "
+               "authorization_type 'none', access_delegation_mode 'none')")
+    db.sql(QUERIES[name]).write_parquet(str(path))
     return name, path
-
-
-def source_version():
-    return urlopen(VERSION_URL).read().decode().strip()
 
 
 def load_items(db):
@@ -349,13 +357,11 @@ def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     db = duckdb.connect()
-    version = source_version()
+    commit = latest_commit()
     with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(3) as pool:
-        for name, path in pool.map(partial(read, folder=folder), QUERIES):
+        for name, path in pool.map(partial(read, commit=commit, folder=folder), QUERIES):
             db.execute(f"create table {name} as select * from '{path}'")
-    if source_version() != version:
-        raise SystemExit("読んでいる間に e_stat が更新されました。もう一度実行してください")
-    (out / "VERSION").write_text(version)
+    (out / "VERSION").write_text(commit)
     load_items(db)
     db.execute(VALUES)
     for name, sql in {"products": PRODUCT_ROWS, "areas": AREA_ROWS}.items():
