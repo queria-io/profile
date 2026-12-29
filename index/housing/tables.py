@@ -19,6 +19,7 @@ countries.parquet は国ごとの住宅価格・政策金利・返済の負担�
 家賃は、米国は光熱費を含む月額の中央値、日本は 1 畳当たりの家賃に借家 1 戸の畳数を掛けた月額の平均。
 """
 
+import os
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -59,7 +60,9 @@ def japan_stats(table):
         from {HOUSING.format(table)} where year = {SURVEY_YEAR} and item_code in ({codes}) group by area_code"""
 
 
-QUERIES = {
+# 未設定なら日米の表だけで作り直す。無効時は元データにも接続しない。
+INCLUDE_GB = os.getenv("HOUSING_GB_ENABLED") == "true"
+GB_QUERIES = {
     "england_wales": """
         select area_level, area_code, sales, median_price_gbp
         from hm_land_registry.housing.prices_by_area_annual
@@ -68,6 +71,10 @@ QUERIES = {
     "geography": """
         select area_level, area_code, area_name, local_authority_code
         from ons.geography.areas where area_level in ('local_authority','lsoa')""",
+}
+
+QUERIES = {
+    **(GB_QUERIES if INCLUDE_GB else {}),
     "trades": f"""
         select city_code, prefecture_code, any_value(city_and_county) as name, property_type = '中古マンション等' as is_apartment,
             trade_price as price, count(*) as trades
@@ -173,8 +180,7 @@ ENGLAND_WALES = """
 
 PLACES = f"""
     create table areas as
-    ({ENGLAND_WALES})
-    union all by name
+    {f"({ENGLAND_WALES}) union all by name" if INCLUDE_GB else ""}
     select country, case when code = '00000' then '' else substr(code, 1, 2) end as code, null as parent,
         case when code = '00000' then 'country' else 'region' end as level, * exclude (country, code)
     from japan where code like '%000'
