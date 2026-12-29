@@ -40,7 +40,7 @@ const PLACES = "poi.places.places";
 const each = (source: string, as_of: AsOf, names: string[]): Indicator[] =>
   names.map((name) => ({ name, source, as_of }));
 
-const FACILITIES = [
+export const FACILITIES = [
   "facility_count",
   "food_count",
   "grocery_count",
