@@ -58,7 +58,7 @@ ID を渡すと、そのエンティティ (地域・会社・野菜) の数字�
   - `source` は Queria のテーブル名 (`<dataset>.<schema>.<table>`)。利用者は同じテーブルを SQL で引いて確かめられる
 - 応答の頂上の `source` は、ジオコーダー・法人名寄せ・場所の検索と同じ `{dataset, version, attribution}` の形にする。`dataset` は読んだデータセット (所有者/名前)、`version` は読んだ FDL のバージョンで、同じバージョンを指定して SQL で再現できる。`attribution` は元のデータの出典の表示 (複数は「 / 」でつないだ 1 つの文字列) で、結果を公開するときは一緒に表示してもらう (文言はデータセットの tabledoc.yml の出典と同じ、`src/attribution.ts`)
 - 未定義のクエリパラメータや POST 本文のキーは、`points` の各要素のキーも含めて、リクエスト全体を 400 (`invalid_request`) にする。同じクエリパラメータの繰り返しも、どの値を使うか決められないので 400 にする。地点ごとの値の検証はその後に行う
-- エラーの `code` は、ほかの API と同じく `invalid_request` (400、どの項目が悪いかは `message` に書く)・`not_found` (404)・`method_not_allowed` (405)・`rate_limited` (429)・`internal` (500)
+- エラーの `code` は、ほかの API と同じく `invalid_request` (400、どの項目が悪いかは `message` に書く)・`not_found` (404)・`method_not_allowed` (405)・キーのエラー (`invalid_key`・`key_expired` は 401、`key_suspended`・`origin_not_allowed`・`api_not_allowed` は 403、`rate_limited`・`quota_exceeded` は 429)・`internal` (500)
 - 仕様書は `/openapi.json`、それを読むページは `/docs` (`src/openapi.ts`)。`/` は `/docs` へ転送する
 - 値が無い指標は `value: null` で返し、キーは省かない。項目の有無で分岐させないため
 - 町丁目の主な指標 (人口・人口密度・高齢化率・店舗・施設の数・最寄り駅までの距離・住宅地と商業地の地価) には `percentile: {national, prefecture, city}` を付ける。全国・同じ都道府県・同じ市区町村 (政令指定都市は区) の町丁目の中で、値がこの町丁目より小さい町丁目の割合 (0〜100) で、比較の基準になる。データセットの `<列>_pct_national` などの列をそのまま返し、API では計算しない。最寄り駅までの距離は、10 km 以内に駅の無い町丁目もどの駅よりも遠い町丁目として比較の対象に含める。`percentile` を付ける指標は決まっていて、行によって有無は変わらない
@@ -406,7 +406,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 ## Worker
 
 - Cloudflare Workers の 1 本 (queria-profile) で、profile.queria.io で受ける。DuckDB もデータベースも使わない
-- `/v1/*` は API キーを照合してから処理する (`src/api`)。キーは `Authorization: Bearer` で受け (`key` のクエリは Origin を登録したブラウザ用のキーだけ)、照合と回数の上限は queria.io の照合の Worker (`queria-api-keys`) を service binding (`KEYS`) で呼んで決める。無料のキーは 1 分 300 回・1 日 5 万回、Pro のキーは 1 分 3,000 回。キーなしと無効なキーは 401、止めたキーと登録していない Origin は 403、上限を超えると 429 で、どれもデータを読む前に返す。`KEYS` が無いとき (セルフホスト・`pnpm dev`) は照合しない
+- `/v1/*` は API キーを照合してから処理する (`src/api`)。キーは `Authorization: Bearer` で受け (`key` のクエリは Origin を登録したブラウザ用のキーだけ)、照合と回数の上限は queria.io の照合の Worker (`queria-api-keys`) を service binding (`KEYS`) で呼んで決める。無料のキーは 1 分 300 回・1 日 5 万回、Pro のキーは 1 分 3,000 回。キーなし・無効なキー・期限切れのキーは 401、止めたキー・登録していない Origin・許可していない API は 403、回数の上限か月間枠を超えると 429 (`Retry-After` つき) で、どれもデータを読む前に返す。`KEYS` が無いとき (セルフホスト・`pnpm dev`) は照合しない
 - 地点バッチは最初の有効な地点で `point_profile` の索引と `elevation` の一覧をそれぞれ 1 回だけ開き、全地点で共有する。処理中に新しいバージョンに切り替わっても、各データセットの参照バージョンは変わらない。成功した各要素の `source.version` は共通の `point_profile` のバージョンを返す
 - 索引・標高・境界の読んだ範囲は、拠点の Cache API に 1 日置く (`src/colo.ts`)。使用中のバージョンを指す `current/` は置かない。どのファイルも中身ごとに名前が違うので、索引を切り替えると新しい名前で読み直す。境界タイルも、作り直したら日付の違うファイル名で置く。キャッシュへの書き込みは応答を待たせない
 - バッチの上限は地域・法人が 100 件、地点が一律 50 件。標高のタイルを同時に展開する量を抑えるため、地点は 10 件ずつ処理する。近い地点は同じファイルに入るので、1 つのリクエストの中で同じ範囲の読み取りは 1 回にまとめる (`src/share.ts`)。1 地点の読み取りは、索引・標高・境界の一覧を覚えたあとで、既定で 4〜5 回、全指定で 9 回ほど (用途地域・浸水の種類ごと・土砂災害・液状化が各 1 回と、標高・境界のタイル)。50 地点の全指定でも 450 回ほどで、[Workers Paid の制限](https://developers.cloudflare.com/workers/platform/limits/) の 10,000 回に収まる

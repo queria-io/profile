@@ -46,12 +46,14 @@ const ERRORS = {
   400: error(
     "入力が不正 (code: invalid_request)。未定義のクエリパラメータや JSON のキー（入れ子を含む）がある場合も、該当する名前を message に返します。同じクエリパラメータを 2 回以上渡した場合も同じです。",
   ),
-  401: error("API キーが正しくない (code: invalid_key)"),
+  401: error(
+    "API キーが正しくない (code: invalid_key) か、有効期限が切れている (code: key_expired)",
+  ),
   403: error(
-    "キーが止められている (code: key_suspended) か、キーに登録していない Origin から呼んだ (code: origin_not_allowed)",
+    "キーが止められている (code: key_suspended)、キーに登録していない Origin から呼んだ (code: origin_not_allowed)、キーでこの API を許可していない (code: api_not_allowed)",
   ),
   429: error(
-    "回数の上限を超えた (code: rate_limited)。無料のキーは 1 分に 300 回・1 日 5 万回、Pro のキーは 1 分に 3,000 回",
+    "回数の上限を超えた (code: rate_limited)。無料のキーは 1 分に 300 回・1 日 5 万回、Pro のキーは 1 分に 3,000 回。アカウントの月間枠を使い切ったときは code: quota_exceeded。Retry-After に次に呼べるまでの秒数",
   ),
   500: error("サーバーの問題 (code: internal)"),
 };
@@ -509,11 +511,14 @@ const spec = {
             enum: [
               "invalid_request",
               "invalid_key",
+              "key_expired",
               "key_suspended",
+              "api_not_allowed",
               "origin_not_allowed",
               "not_found",
               "method_not_allowed",
               "rate_limited",
+              "quota_exceeded",
               "internal",
             ],
           },
