@@ -39,7 +39,7 @@
   "packageManager": "pnpm@10.17.1",
   "pnpm": {
     "patchedDependencies": {
-      "hyparquet-compressors@1.1.6": "patches/hyparquet-compressors@1.1.6.patch"
+      "hyparquet-compressors@1.1.6": "src/patches/hyparquet-compressors@1.1.6.patch"
     }
   }
 }
