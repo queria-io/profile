@@ -1,6 +1,6 @@
 // データセットのファイルの置き場を引く。Worker が知るのはデータセットの名前 (data.queria.io の datasets/所有者/名前/) だけにする。
 //   - 「…/」: FDL のデータセット。最新のバージョンの目録 (テーブルごとのファイル一覧) を
-//     @queria-io/fdl-files で引く。新しいバージョンが公開されれば、デプロイなしで読む先が切り替わる。削除ファイルと列の改名も @queria-io/fdl-files が読む
+//     Icebird と Hyparquet で引く。新しいバージョンが公開されれば、デプロイなしで読む先が切り替わる。削除ファイルと列の改名も Icebird と Hyparquet が読む
 //   - 「….json」: 目録 ({ "version", "tables": { "profile.indicators_by_city": ["profile/indicators_by_city/a.parquet"] } })。パスは目録からの相対。テスト用
 import {
   type DataFile,
@@ -10,7 +10,7 @@ import {
   r2Store,
   type Store,
   tableFiles,
-} from "@queria-io/fdl-files";
+} from "./snapshot";
 
 /** プレフィックスの下を読む Store。本番は data.queria.io (httpStore)、テストは手元の R2 (r2Store) */
 export type StoreAt = (prefix: string) => Store;

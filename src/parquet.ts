@@ -1,5 +1,5 @@
-// R2 の Parquet を Range で読む。DuckDB もカタログも使わない。読み方 (フッター・削除ファイル・列の改名) は @queria-io/fdl-files に任せる
-import { cacheApiFooterCache, type OpenOptions, openParquet, readRows } from "@queria-io/fdl-files";
+// R2 の Parquet を Range で読む。DuckDB もカタログも使わない。読み方 (フッター・削除ファイル・列の改名) は Icebird と Hyparquet に任せる
+import { cacheApiFooterCache, type OpenOptions, openParquet, readRows } from "./snapshot";
 
 import type { FileRef, Index } from "./source";
 
