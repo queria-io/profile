@@ -2,14 +2,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { fdlSource } from "@queria-io/fdl-files/sdb";
-import { describeSource, type SourcePlugin } from "static-db-builder/build";
+// 既存の SSTable 形式を保つため、SDB 0.27 は FDL の読み込みにだけ使う。CLI は static-db-builder を直接指定する。
+import { fdl } from "sdb-fdl/source/fdl";
+import type { SourcePlugin } from "static-db-builder/build";
 import { local } from "static-db-builder/host/local";
 import { r2 } from "static-db-builder/host/r2";
 import { folder } from "static-db-builder/source/folder";
 import { views } from "static-db-builder/source/views";
-
-const fdl = fdlSource(describeSource);
 
 const { DATA_URL = "https://data.queria.io/", FIXTURE_DIR, FIXTURE_INDEX_DIR } = process.env;
 
