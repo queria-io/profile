@@ -20,8 +20,8 @@ importers:
         specifier: ^3.0.0
         version: 3.0.0
       '@queria-io/fdl-files':
-        specifier: github:queria-io/fdl-js#6ca48e753c28718ca4e9fb50f44d0ea71e04c801&path:/packages/files
-        version: https://codeload.github.com/queria-io/fdl-js/tar.gz/6ca48e753c28718ca4e9fb50f44d0ea71e04c801#path:/packages/files
+        specifier: github:queria-io/fdl-js#7fdf3fc38797b4d6d0f4bbdcd43cc370d183d520&path:/packages/files
+        version: https://codeload.github.com/queria-io/fdl-js/tar.gz/7fdf3fc38797b4d6d0f4bbdcd43cc370d183d520#path:/packages/files
       hono:
         specifier: ^4.13.14
         version: 4.13.27
@@ -36,7 +36,7 @@ importers:
         version: 4.5.0
       static-db-builder:
         specifier: 0.21.0
-        version: 0.21.0(@queria-io/fdl@0.35.0)(squirreling@0.17.17)
+        version: 0.21.0(@queria-io/fdl@0.37.0)(squirreling@0.17.17)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -47,9 +47,6 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^5.20261104.1
         version: 5.20261112.1
-      '@queria-io/fdl':
-        specifier: 0.35.0
-        version: 0.35.0
       cf:
         specifier: 1.1.0
         version: 1.1.0(@types/node@26.6.12)
@@ -788,13 +785,9 @@ packages:
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
 
-  '@queria-io/fdl-files@https://codeload.github.com/queria-io/fdl-js/tar.gz/6ca48e753c28718ca4e9fb50f44d0ea71e04c801#path:/packages/files':
-    resolution: {path: /packages/files, tarball: https://codeload.github.com/queria-io/fdl-js/tar.gz/6ca48e753c28718ca4e9fb50f44d0ea71e04c801}
+  '@queria-io/fdl-files@https://codeload.github.com/queria-io/fdl-js/tar.gz/7fdf3fc38797b4d6d0f4bbdcd43cc370d183d520#path:/packages/files':
+    resolution: {path: /packages/files, tarball: https://codeload.github.com/queria-io/fdl-js/tar.gz/7fdf3fc38797b4d6d0f4bbdcd43cc370d183d520}
     version: 0.0.0
-
-  '@queria-io/fdl@0.35.0':
-    resolution: {integrity: sha512-/NenddRiU9OPlVQmj9eMygD3mW4KvsCXpKZMaeNasi97nBkERiUtH8Zle6Gt4OPVAS274HAorune3D9HDg8E9Q==}
-    engines: {node: '>=20'}
 
   '@queria-io/fdl@0.37.0':
     resolution: {integrity: sha512-bH6ogZWOsgdXYAgu6BjMoawCVOhENkiQSn8gzHqNZgIi5njgRsWxu7gb+pcA5O5B0XtpHNiTLptPUOW88uhGyw==}
@@ -1149,9 +1142,6 @@ packages:
 
   hyparquet-writer@0.18.13:
     resolution: {integrity: sha512-brKCsqQuqCtbgkamO3q4foNWzQ12yLbtm8XRePBxoLRtVYXMKeSD88Qbhbv1NE9WGBsdLioseoFe5Ykwp0TatQ==}
-
-  hyparquet@1.32.0:
-    resolution: {integrity: sha512-SpkvdfgQjcdCJA+MTzo0WSreLLy/aLRYs3xetk1SsuFvq8vF+J/97OaRnZhf+p5Nx3J27i9FhSC0bJ5eQZG/7Q==}
 
   hyparquet@1.33.0:
     resolution: {integrity: sha512-8EKLe73vRIMEKVEOe5y+kIzFxo6AvbLvd5ukd7P+yv3RvG0+TZM4qO8imbqxU6zds5pV+OeWRTMwy95mhHUheg==}
@@ -2084,7 +2074,7 @@ snapshots:
 
   '@poppinss/exception@1.2.3': {}
 
-  '@queria-io/fdl-files@https://codeload.github.com/queria-io/fdl-js/tar.gz/6ca48e753c28718ca4e9fb50f44d0ea71e04c801#path:/packages/files':
+  '@queria-io/fdl-files@https://codeload.github.com/queria-io/fdl-js/tar.gz/7fdf3fc38797b4d6d0f4bbdcd43cc370d183d520#path:/packages/files':
     dependencies:
       '@queria-io/fdl': 0.37.0
       fzstd: 0.1.1
@@ -2092,11 +2082,6 @@ snapshots:
       icebird: 0.10.10
     transitivePeerDependencies:
       - '@aws-sdk/credential-providers'
-
-  '@queria-io/fdl@0.35.0':
-    dependencies:
-      fzstd: 0.1.1
-      hyparquet: 1.32.0
 
   '@queria-io/fdl@0.37.0':
     dependencies:
@@ -2447,8 +2432,6 @@ snapshots:
     dependencies:
       hyparquet: 1.35.4
 
-  hyparquet@1.32.0: {}
-
   hyparquet@1.33.0: {}
 
   hyparquet@1.35.4: {}
@@ -2692,14 +2675,14 @@ snapshots:
 
   stackback@0.0.2: {}
 
-  static-db-builder@0.21.0(@queria-io/fdl@0.35.0)(squirreling@0.17.17):
+  static-db-builder@0.21.0(@queria-io/fdl@0.37.0)(squirreling@0.17.17):
     dependencies:
       '@duckdb/node-api': 2.0.0-r.1
       aws4fetch: 1.0.20
       fzstd: 0.1.1
       hyparquet: 1.33.0
     optionalDependencies:
-      '@queria-io/fdl': 0.35.0
+      '@queria-io/fdl': 0.37.0
       squirreling: 0.17.17
 
   std-env@4.3.0: {}

@@ -2,12 +2,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import type { SourcePlugin } from "static-db-builder/build";
+import { fdlSource } from "@queria-io/fdl-files/sdb";
+import { describeSource, type SourcePlugin } from "static-db-builder/build";
 import { local } from "static-db-builder/host/local";
 import { r2 } from "static-db-builder/host/r2";
-import { fdl } from "static-db-builder/source/fdl";
 import { folder } from "static-db-builder/source/folder";
 import { views } from "static-db-builder/source/views";
+
+const fdl = fdlSource(describeSource);
 
 const { DATA_URL = "https://data.queria.io/", FIXTURE_DIR, FIXTURE_INDEX_DIR } = process.env;
 
