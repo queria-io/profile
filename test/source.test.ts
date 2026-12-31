@@ -1,3 +1,4 @@
+import iceberg from "./iceberg.json";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -51,4 +52,20 @@ describe("FDL のデータセット", () => {
     expect(rows.map((r) => r.name)).toContain("dem10b");
     expect(log.reads).toBeGreaterThan(0);
   });
+});
+
+// FDL bcc0182. main.tiles と main.other のうち、標高で使う表だけを保存した。
+// main.tiles の2行のうち old は DuckLake で削除した。
+it("ファイル一覧のない目録から標高だけを読み、削除行を除く", async () => {
+  const prefix = "iceberg/";
+  for (const [key, value] of Object.entries(iceberg)) {
+    await env.DATA.put(
+      prefix + key,
+      Uint8Array.from(atob(value), (c) => c.charCodeAt(0)),
+    );
+  }
+  const index = await loadIndex(storeAt(env), prefix);
+  const [ref] = filesOf(index, "main.tiles");
+  const rows = await readAll<{ name: string }>(index, ref, { reads: 0, bytes: 0 });
+  expect(rows.map((row) => row.name)).toEqual(["basemap"]);
 });

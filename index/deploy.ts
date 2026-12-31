@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
-import { httpStore, open } from "@queria-io/fdl";
+import { httpStore, open } from "@queria-io/fdl-files";
 
 import { host } from "./shared.ts";
 
@@ -45,7 +45,7 @@ const { search } = await import(`../src/index-${name}.generated.ts`);
 
 const isUpToDate = async (dataset: string) => {
   const [latest, current] = await Promise.all([
-    open(httpStore(`https://data.queria.io/datasets/queria/${dataset}/`)),
+    open(httpStore(`https://data.queria.io/datasets/queria/${dataset}/`), "latest", []),
     host(name).storage?.().read(`current/${search.destination.pin.current}.json`),
   ]);
   return (

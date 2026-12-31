@@ -1,6 +1,6 @@
 // データセットのファイルの置き場を引く。Worker が知るのはデータセットの名前 (data.queria.io の datasets/所有者/名前/) だけにする。
 //   - 「…/」: FDL のデータセット。最新のバージョンの目録 (テーブルごとのファイル一覧) を
-//     @queria-io/fdl で引く。新しいバージョンが公開されれば、デプロイなしで読む先が切り替わる。削除ファイルと列の改名も @queria-io/fdl が読む
+//     @queria-io/fdl-files で引く。新しいバージョンが公開されれば、デプロイなしで読む先が切り替わる。削除ファイルと列の改名も @queria-io/fdl-files が読む
 //   - 「….json」: 目録 ({ "version", "tables": { "profile.indicators_by_city": ["profile/indicators_by_city/a.parquet"] } })。パスは目録からの相対。テスト用
 import {
   type DataFile,
@@ -10,8 +10,7 @@ import {
   r2Store,
   type Store,
   tableFiles,
-  tableNames,
-} from "@queria-io/fdl";
+} from "@queria-io/fdl-files";
 
 /** プレフィックスの下を読む Store。本番は data.queria.io (httpStore)、テストは手元の R2 (r2Store) */
 export type StoreAt = (prefix: string) => Store;
@@ -81,6 +80,8 @@ const fromManifest = async (at: StoreAt, key: string): Promise<Index> => {
   return { version: m.version, store, tables: Object.fromEntries(tables) };
 };
 
+export const ELEVATION_TABLE = "main.tiles";
+
 const manifests = new Map<string, Promise<Index>>();
 const mains = new Map<string, Followed<Index>>();
 
@@ -107,11 +108,16 @@ export const loadIndex = async (
   let followed = mains.get(source);
   if (!followed) {
     const store = at(source);
-    followed = follow(store, (v) => ({
-      version: v.commit,
+    followed = follow(
       store,
-      tables: Object.fromEntries(tableNames(v).map((t) => [t, tableFiles(v, t) ?? []])),
-    }));
+      (v) => {
+        const tiles = tableFiles(v, ELEVATION_TABLE);
+        if (!tiles) throw new Error(`${ELEVATION_TABLE} is missing`);
+        return { version: v.commit, store, tables: { [ELEVATION_TABLE]: tiles } };
+      },
+      "latest",
+      [ELEVATION_TABLE],
+    );
     mains.set(source, followed);
   }
   return (await followed(waitUntil)).value;
