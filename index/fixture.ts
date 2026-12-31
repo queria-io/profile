@@ -16,10 +16,14 @@ export default async () => {
   await rm(INDEX_DIR, { recursive: true, force: true });
   await Promise.all(
     ["area", "similar", "similar_world", "company", "us", "point", "crop"].map((name) =>
-      promisify(execFile)(join(ROOT, "node_modules/.bin/sdb"), ["deploy"], {
-        cwd: join(ROOT, "index", name),
-        env,
-      }),
+      promisify(execFile)(
+        process.execPath,
+        [join(ROOT, "node_modules/static-db-builder/dist/cli/main.js"), "deploy"],
+        {
+          cwd: join(ROOT, "index", name),
+          env,
+        },
+      ),
     ),
   );
 };

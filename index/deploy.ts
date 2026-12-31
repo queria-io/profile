@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
-import { httpStore, open } from "@queria-io/fdl";
+import { resolve } from "@queria-io/fdl";
 
 import { host } from "./shared.ts";
 
@@ -45,7 +45,7 @@ const { search } = await import(`../src/index-${name}.generated.ts`);
 
 const isUpToDate = async (dataset: string) => {
   const [latest, current] = await Promise.all([
-    open(httpStore(`https://data.queria.io/datasets/queria/${dataset}/`)),
+    resolve(`https://data.queria.io/datasets/queria/${dataset}/`),
     host(name).storage?.().read(`current/${search.destination.pin.current}.json`),
   ]);
   return (
@@ -55,10 +55,14 @@ const isUpToDate = async (dataset: string) => {
 };
 
 const sdb = (...args: string[]) =>
-  execFileSync(join(import.meta.dirname, "../node_modules/.bin/sdb"), args, {
-    cwd: join(import.meta.dirname, name),
-    stdio: "inherit",
-  });
+  execFileSync(
+    process.execPath,
+    [join(import.meta.dirname, "../node_modules/static-db-builder/dist/cli/main.js"), ...args],
+    {
+      cwd: join(import.meta.dirname, name),
+      stdio: "inherit",
+    },
+  );
 
 if (isIndex(name) && (await isUpToDate(DATASETS[name]))) {
   console.log(`${name} is up to date`);
