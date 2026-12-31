@@ -7,7 +7,7 @@ settings:
 patchedDependencies:
   hyparquet-compressors@1.1.6:
     hash: 8fec9002f12a88d437e5292503c55a8b320b04d0f4f3ed68772a664443392d51
-    path: patches/hyparquet-compressors@1.1.6.patch
+    path: src/patches/hyparquet-compressors@1.1.6.patch
 
 importers:
 
