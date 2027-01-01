@@ -1,14 +1,20 @@
-$schema: https://tabledoc.queria.io/schemas/table/v1.json
+$schema: https://fdl.queria.io/schemas/table/v1.json
+table: main.inundation
 title:
   ja: 浸水想定区域（メッシュ別）
   en: Inundation hazard areas by grid square
-description: |-
-  洪水・内水・高潮・津波の浸水想定区域を 1 つの表にし、3 次メッシュで切り分けた表です。元は nlftp の hazard スキーマの flood_inundation_areas（A31a、想定最大規模）・pluvial_flood_inundation_areas（A51）・storm_surge_inundation_areas（A49）・tsunami_inundation_areas（A40）です。
+description:
+  "洪水・内水・高潮・津波の浸水想定区域を 1 つの表にし、3 次メッシュで切り分けた表です。元は nlftp の hazard スキーマの
+  flood_inundation_areas（A31a、想定最大規模）・pluvial_flood_inundation_areas（A51）・storm_surge_inundation_areas（A49）・tsunami_inundation_areas（A40）です。
+
 
   - 同じ場所に、河川ごとの洪水の区域や、種類の違う区域が重なります。地点の浸水深を 1 つにするときは hazard ごとに depth_min_m の大きい行を選んでください
+
   - 洪水の浸水深のランクは、ほかの種類と同じ下限・上限（m）にしています
-  - 内水・高潮・津波は提供元がオープンデータとした地域だけです。収録している地域は coverage の行です
-sources: [ksj]
+
+  - 内水・高潮・津波は提供元がオープンデータとした地域だけです。収録している地域は coverage の行です"
+sources:
+  - ksj
 columns:
   - name: mesh1_code
     title: 1 次メッシュコード
@@ -16,7 +22,7 @@ columns:
   - name: mesh_code
     title: 3 次メッシュコード
     description: 8 桁。この行の区域が入る 1km メッシュ
-    entity: mesh
+    entity: jp.mesh
   - name: hazard
     title: 種類
     description: flood（洪水）、pluvial_flood（内水）、storm_surge（高潮）、tsunami（津波）
