@@ -30,10 +30,7 @@
     ]
   },
   "language": "ja",
-  "licenses": [
-    "JP-MLIT-NLFTP",
-    "JP-GOV-STD-2.0"
-  ],
+  "licenses": ["JP-MLIT-NLFTP", "JP-GOV-STD-2.0"],
   "sources": [
     {
       "id": "ksj",
@@ -51,21 +48,12 @@
       "id": "mlit",
       "title": "国土交通省",
       "url": "https://www.mlit.go.jp/",
-      "roles": [
-        "rightsHolder"
-      ]
+      "roles": ["rightsHolder"]
     }
   ],
-  "spatial_coverage": [
-    "JP"
-  ],
+  "spatial_coverage": ["JP"],
   "update_frequency": "monthly",
-  "synonyms": [
-    "地点カルテ",
-    "ハザード",
-    "地点の属性",
-    "用途地域 判定"
-  ],
+  "synonyms": ["地点カルテ", "ハザード", "地点の属性", "用途地域 判定"],
   "$schema": "https://fdl.queria.io/schemas/dataset/v1.json",
   "fdl:id": "01a2b11d-686b-779e-9690-726fa64655c8",
   "repository": "https://github.com/queria-io/profile",
