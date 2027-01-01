@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["duckdb", "queria"]
+# dependencies = ["duckdb>=2.0"]
 # ///
 """野菜のページに出す表を作る。
 
@@ -12,6 +12,7 @@ FAO の品目に範囲の合うものがあれば、../crop_world/sdb.config.ts 
 VERSION には、読んだ e_stat のバージョンを書く (索引の sourceVersion になる)。
 """
 
+import json
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -20,7 +21,6 @@ from pathlib import Path
 from urllib.request import urlopen
 
 import duckdb
-import queria
 
 # id (URL に使うので変えない)、AGROVOC の ID、作物統計の名前、英語の名前、
 # 小売物価と消費者物価の名前、家計調査の名前、貿易統計の番号、貿易統計での呼び名。
@@ -105,7 +105,7 @@ OTHER_NAMES = {
     "sweet-corn": ["とうもろこし", "トウモロコシ"],
     "celery": ["セロリ"],
 }
-VERSION_URL = "https://data.queria.io/datasets/queria/e_stat/refs/heads/main"
+E_STAT = "https://data.queria.io/datasets/queria/e_stat"
 PRODUCTION = "e_stat.crop.vegetable_production_by_prefecture_annual"
 CPI = "e_stat.cpi.price_indexes_by_item"
 RETAIL = "e_stat.retail_price.average_prices_by_item_and_city_annual"
@@ -163,14 +163,22 @@ QUERIES = {
 }
 
 
-def read(name, folder):
+def latest_commit():
+    """公開中のいちばん新しいバージョンの ID"""
+    releases = json.load(urlopen(f"{E_STAT}/datapackage.json"))["resources"]
+    readable = [r for r in releases if not r.get("fdl:withdrawn")]
+    return max(readable, key=lambda r: [int(n) for n in r["fdl:version"].split(".")])["fdl:commit"]
+
+
+def read(name, commit, folder):
+    """表ごとに別の接続で、同じバージョンの e_stat を読む"""
     path = Path(folder) / f"{name}.parquet"
-    queria.connect().sql(QUERIES[name]).write_parquet(str(path))
+    db = duckdb.connect()
+    db.execute("install httpfs; load httpfs; install iceberg; load iceberg")
+    db.execute(f"attach 'e_stat' (type iceberg, endpoint '{E_STAT}/rest/{commit}', "
+               "authorization_type 'none', access_delegation_mode 'none')")
+    db.sql(QUERIES[name]).write_parquet(str(path))
     return name, path
-
-
-def source_version():
-    return urlopen(VERSION_URL).read().decode().strip()
 
 
 def load_crops(db):
@@ -276,13 +284,11 @@ def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     db = duckdb.connect()
-    version = source_version()
+    commit = latest_commit()
     with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(3) as pool:
-        for name, path in pool.map(partial(read, folder=folder), QUERIES):
+        for name, path in pool.map(partial(read, commit=commit, folder=folder), QUERIES):
             db.execute(f"create table {name} as select * from '{path}'")
-    if source_version() != version:
-        raise SystemExit("読んでいる間に e_stat が更新されました。もう一度実行してください")
-    (out / "VERSION").write_text(version)
+    (out / "VERSION").write_text(commit)
     load_crops(db)
     for name, sql in {"crops": CROP_ROWS, "areas": AREA_ROWS}.items():
         path = out / f"{name}.parquet"

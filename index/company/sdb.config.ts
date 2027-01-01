@@ -13,7 +13,7 @@ const side = (self: "holder" | "investee", other: "holder" | "investee") =>
   from company_relations where ${self}_legal_entity_number is not null`;
 
 export default {
-  source: dataset("company_profile", {
+  source: dataset("company_profile", "profile", {
     companies: `select ${select(columnsOf(COMPANY, COMPANY_KEYS), [
       "latest_net_sales",
       "average_annual_salary",
@@ -33,7 +33,6 @@ export default {
     // Each relation is indexed twice, by the holder and by the investee
     relations: `${side("holder", "investee")} union all ${side("investee", "holder")}`,
   }),
-  schema: "profile",
   indexes: {
     companies: { byNumber: exact("legal_entity_number") },
     financials: { byId: exact("legal_entity_number") },

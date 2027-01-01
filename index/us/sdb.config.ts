@@ -7,7 +7,7 @@ import { dataset, host, output, select } from "../shared.ts";
 const MISSING = ["ordinary_income", "number_of_employees", "bps"];
 
 export default {
-  source: dataset("us_filings", {
+  source: dataset("us_filings", "filings", {
     financials: `select ${select([
       "cik",
       "name",
@@ -17,7 +17,6 @@ export default {
       ...ITEMS.filter((item) => !MISSING.includes(item)),
     ])} from company_financial_history`,
   }),
-  schema: "filings",
   indexes: { financials: { byId: exact("cik") } },
   host: host("us"),
   output: output("us"),

@@ -7,7 +7,6 @@ import { host, output, tables } from "../shared.ts";
 
 export default {
   source: tables({ crops: "select * from crops", areas: "select * from areas" }, "crop"),
-  schema: "crop",
   indexes: { crops: { byPage: exact("page_key") }, areas: { byArea: exact("area_key") } },
   host: host("crop"),
   output: output("crop"),

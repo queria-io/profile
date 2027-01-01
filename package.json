@@ -16,12 +16,14 @@
   "dependencies": {
     "@hono/zod-openapi": "^1.6.3",
     "@mapbox/vector-tile": "^3.0.0",
-    "@queria-io/fdl": "^0.32.0",
+    "@queria-io/fdl": "0.37.0",
+    "fzstd": "0.1.1",
     "hono": "^4.13.14",
-    "hyparquet": "^1.33.0",
+    "hyparquet": "1.35.4",
+    "icebird": "0.10.10",
     "pbf": "^5.2.1",
     "pmtiles": "^4.5.0",
-    "static-db-builder": "^0.16.0",
+    "static-db-builder": "0.27.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -34,5 +36,10 @@
     "vitest": "^4.1.0",
     "wrangler": "^4.173.1"
   },
-  "packageManager": "pnpm@10.17.1"
+  "packageManager": "pnpm@10.17.1",
+  "pnpm": {
+    "patchedDependencies": {
+      "hyparquet-compressors@1.1.6": "src/patches/hyparquet-compressors@1.1.6.patch"
+    }
+  }
 }

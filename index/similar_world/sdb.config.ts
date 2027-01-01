@@ -17,7 +17,7 @@ const search = nearest("features", { metric: "euclidean" });
 
 export default {
   // 日本の町丁目に似た、ほかの国の地域 (/v1/areas/{code}/similar の country)。国と切り口 (by) ごとに表を分ける
-  source: dataset("world_area_profile", {
+  source: dataset("world_area_profile", "profile", {
     towns:
       "select area_code, features from small_area_features where country_code = 'JP' order by area_code",
     us: areas("US"),
@@ -29,7 +29,6 @@ export default {
     gb_shops: areas("GB", SIMILAR_WORLD_BY.shops),
     gb_access: areas("GB", SIMILAR_WORLD_BY.access),
   }),
-  schema: "profile",
   indexes: {
     towns: { byCode: exact("area_code") },
     us: { nearest: search },

@@ -5,7 +5,7 @@ import { PMTiles, ResolvedValueCache, type Source, zxyToTileId } from "pmtiles";
 
 import { readAll, type ReadLog } from "./parquet";
 import type { Share } from "./share";
-import { filesOf, type Index } from "./source";
+import { ELEVATION_TABLE, filesOf, type Index } from "./source";
 import { elevationOf, pixelRgb, type Rgb, terrainOf, TILE_SIZE } from "./png";
 
 const ZOOM = 14;
@@ -32,7 +32,7 @@ const partsOf = (index: Index, log: ReadLog): Promise<Part[]> => {
   const hit = parts.get(index.version);
   if (hit) return hit;
   const loaded = Promise.all(
-    filesOf(index, "main.tiles").map((ref) => readAll<Record<string, unknown>>(index, ref, log)),
+    filesOf(index, ELEVATION_TABLE).map((ref) => readAll<Record<string, unknown>>(index, ref, log)),
   ).then((rows) =>
     rows.flat().map((r) => ({
       archive: String(r.name),
