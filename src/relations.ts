@@ -66,7 +66,8 @@ export const checkRequest = (
   if (query.role !== null && !isRole(query.role)) {
     return invalid(`role must be ${ROLES.join(" or ")}`);
   }
-  const kinds = query.relation === null ? null : query.relation.split(",");
+  const kinds =
+    query.relation === null ? null : query.relation.split(",").map((kind) => kind.trim());
   if (kinds !== null && !kinds.every(isRelation)) {
     return invalid(`relation must be a comma-separated list of ${RELATIONS.join(", ")}`);
   }

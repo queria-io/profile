@@ -377,6 +377,18 @@ describe("地点", () => {
     expect(results[1]).toMatchObject({ error: { code: "invalid_request" } });
   });
 
+  it("範囲外の座標には範囲を示して 400 を返す", async () => {
+    const response = await exports.default.fetch(`${BASE}?latitude=140&longitude=36`);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: {
+        code: "invalid_request",
+        message:
+          "Pass latitude as a number from -90 to 90 and longitude as a number from -180 to 180",
+      },
+    });
+  });
+
   it("緯度・経度が無ければ 400", async () => {
     const response = await exports.default.fetch(`${BASE}?latitude=36`);
     expect(response.status).toBe(400);
