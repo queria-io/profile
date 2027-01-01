@@ -76,7 +76,7 @@ const traders = (flow: "import" | "export") => `
   )`;
 
 export default {
-  source: dataset("fao", {
+  source: dataset("fao", "agriculture", {
     worlds: `
       with ${BASE},
       trade_years as (select crop_id, max(year) as trade_year from trade group by crop_id),
@@ -110,7 +110,6 @@ export default {
       from nations n left join ranked r using (crop_id, country, year) left join trades t using (crop_id, country)
       group by n.crop_id, n.country order by page_key`,
   }),
-  schema: "agriculture",
   indexes: {
     worlds: { byCrop: exact("crop_id") },
     nations: { byPage: exact("page_key") },

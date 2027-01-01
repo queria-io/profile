@@ -13,7 +13,6 @@ export default {
     names: "select * from names",
     rankings: "select * from rankings",
   }),
-  schema: "policy",
   indexes: {
     laws: { byId: exact("law_id") },
     projects: { byId: exact("project_id") },

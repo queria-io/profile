@@ -15,13 +15,12 @@ const search = nearest("features", { metric: "euclidean" });
 
 export default {
   // 似た町丁目 (/v1/areas/{code}/similar)。切り口 (by) ごとに表を分ける
-  source: dataset("area_profile", {
+  source: dataset("area_profile", "profile", {
     similar_areas: areas(),
     similar_people: areas(SIMILAR_BY.people),
     similar_shops: areas(SIMILAR_BY.shops),
     similar_access: areas(SIMILAR_BY.access),
   }),
-  schema: "profile",
   indexes: {
     similar_areas: { byCode: exact("key_code"), nearest: search },
     similar_people: { nearest: search },

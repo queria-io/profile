@@ -35,12 +35,12 @@ const CENSUS_2025 = "e_stat.census.population_and_households_by_city_2025";
 const CENSUS_2025_AGE = "e_stat.census.population_by_age_and_city_2025";
 const CENSUS_2020_SMALL = "e_stat.census.population_by_age_and_small_area";
 const SMALL_AREA = "e_stat.boundary.small_area_boundaries";
-const PLACES = "overturemaps.places.place";
+const PLACES = "poi.places.places";
 
 const each = (source: string, as_of: AsOf, names: string[]): Indicator[] =>
   names.map((name) => ({ name, source, as_of }));
 
-const FACILITIES = [
+export const FACILITIES = [
   "facility_count",
   "food_count",
   "grocery_count",
