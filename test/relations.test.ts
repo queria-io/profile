@@ -66,6 +66,7 @@ describe("relations", () => {
     expect(holders.relations.every((r) => r.role === "holder")).toBe(true);
     const kinds = await body("?relation=subsidiary,affiliate&limit=500");
     expect(kinds.relations.every((r) => r.relation !== "shareholder")).toBe(true);
+    expect(await body("?relation=subsidiary,%20affiliate&limit=500")).toEqual(kinds);
     const large = await body("?min_ratio=0.2&limit=500");
     expect(large.total).toBeGreaterThan(0);
     expect(large.relations.every((r) => r.ratio !== null && r.ratio >= 0.2)).toBe(true);

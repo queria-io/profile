@@ -108,7 +108,8 @@ const coordinates = (latitude: unknown, longitude: unknown): Coordinates | null 
     : null;
 };
 
-const INVALID_POINT = "Pass latitude and longitude as numbers";
+const INVALID_POINT =
+  "Pass latitude as a number from -90 to 90 and longitude as a number from -180 to 180";
 
 const app = apiApp<AppEnv>("profile", undefined, {
   units: {
