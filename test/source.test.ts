@@ -32,7 +32,7 @@ beforeAll(async () => {
             // テストの Parquet は field_id を持たないので、fdl-js は列を名前で探す
             schema: { fields: [{ name: "name", "fdl:id": 1, "fdl:type": "varchar" }] },
             "fdl:files": [
-              { path: "tables/main/tiles/a.parquet", rows: 3, bytes: tiles.byteLength },
+              { path: "tables/main/tiles/a.parquet", rows: 2, bytes: tiles.byteLength },
             ],
           },
         ],
