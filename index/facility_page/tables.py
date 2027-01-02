@@ -10,7 +10,8 @@
 - stations.parquet: 駅グループコード (国土数値情報 N02) ごと。乗換駅は 1 件
 - hospitals.parquet: 医療機関コード (10 桁) ごと。医科の病院だけ
 - lists.parquet: 種類と地域 (全国 JP・都道府県 2 桁・市区町村 5 桁) ごとの上位の一覧と件数。
-  hospitals/names は全国の病院の名前 (名前で探す画面のためのもの)
+  hospitals/names は全国の病院の名前、
+  hospitals/names_en は英語の名前 (名前で探す画面のためのもの)
 
 周辺の人口は、中心が範囲に入る 250m メッシュの値の合計。範囲は半径 1km と、公立小中学校の通学区域。
 """
@@ -352,6 +353,9 @@ def lists(folder: Path) -> str:
         -- 名前で探すための全件。detail は市区町村コード
         select 'hospitals/names', count(*), null, list({{id: id, name: name, detail: city_code, value: value}} order by value desc nulls last, name, id)
         from item where kind = 'hospitals'
+        union all
+        select 'hospitals/names_en', count(*), null, list({{id: id, name: name_en, detail: null::varchar, value: null::bigint}} order by id)
+        from '{folder}/hospitals.parquet' where name_en is not null
         order by 1"""
 
 
