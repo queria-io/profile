@@ -1,10 +1,11 @@
 import iceberg from "./iceberg.json";
 import { env } from "cloudflare:workers";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { data } from "virtual:fixture";
 
 import { readAll } from "../src/parquet";
+import { follow } from "../src/snapshot";
 import { filesOf, loadIndex, storeAt } from "../src/source";
 
 // 本番と同じ FDL のデータセットの形 (datapackage.json・commits/<ID>.json) を R2 に置いて、fdl-js で読めるか確かめる
@@ -115,4 +116,24 @@ it("fdl:version と fdl:id のない新しい形式の目録を読む", async ()
   const [ref] = filesOf(index, "main.tiles");
   const rows = await readAll<{ name: string }>(index, ref, { reads: 0, bytes: 0 });
   expect(rows.map((row) => row.name)).toEqual(["basemap"]);
+});
+
+it("読み込んだ後に取り下げられたバージョンは、覚えた内容を捨てる", async () => {
+  const prefix = "withdrawn/";
+  const store = storeAt(env)(prefix);
+  const copy = async (key: string) =>
+    env.DATA.put(prefix + key, (await storeAt(env)(ROOT).text(key)) ?? "");
+  await Promise.all(["datapackage.json", COMMIT].map(copy));
+  const read = follow(store, (version) => version.commit, "latest", []);
+  expect((await read()).value).toBe(ID);
+
+  const list = JSON.parse((await store.text("datapackage.json")) ?? "");
+  list.resources[0]["fdl:withdrawn"] = "誤ったデータ";
+  await env.DATA.put(`${prefix}datapackage.json`, JSON.stringify(list));
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
+  const pending: Promise<unknown>[] = [];
+  await read((p) => pending.push(p));
+  vi.restoreAllMocks();
+  await expect(Promise.all(pending)).rejects.toThrow("version withdrawn");
+  await expect(read()).rejects.toThrow("version withdrawn");
 });

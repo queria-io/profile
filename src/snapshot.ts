@@ -1,4 +1,4 @@
-import { resolve, ExpiredError, type MetadataStore as Store } from "@queria-io/fdl";
+import { resolve, ExpiredError, FdlError, type MetadataStore as Store } from "@queria-io/fdl";
 import { parseIcebergJson } from "icebird/src/json.js";
 
 import {
@@ -49,6 +49,11 @@ async function release(store: Store, version: string) {
       if (text === null) throw new NotFoundError(key);
       return new Response(text);
     },
+  }).catch((err: unknown) => {
+    // SDK reports a withdrawn version as a plain FdlError. follow() must drop it from the cache.
+    if (err instanceof FdlError && err.message.startsWith("version withdrawn"))
+      throw new ExpiredError(err.message);
+    throw err;
   });
   return {
     commit: selected.commit,
