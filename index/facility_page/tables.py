@@ -9,7 +9,8 @@
 - schools.parquet: 学校コード (文部科学省) ごと。廃止した学校も含む
 - stations.parquet: 駅グループコード (国土数値情報 N02) ごと。乗換駅は 1 件
 - hospitals.parquet: 医療機関コード (10 桁) ごと。医科の病院だけ
-- lists.parquet: 種類と地域 (全国 JP・都道府県 2 桁・市区町村 5 桁) ごとの上位の一覧と件数
+- lists.parquet: 種類と地域 (全国 JP・都道府県 2 桁・市区町村 5 桁) ごとの上位の一覧と件数。
+  hospitals/names は全国の病院の名前 (名前で探す画面のためのもの)
 
 周辺の人口は、中心が範囲に入る 250m メッシュの値の合計。範囲は半径 1km と、公立小中学校の通学区域。
 """
@@ -32,6 +33,9 @@ HAZARDS = ("flood", "pluvial_flood", "storm_surge", "tsunami")
 LEGAL = re.compile(
     r"^.*?(法人財団|法人社団|医療法人|財団法人|社団法人|社会福祉法人|地方独立行政法人|独立行政法人|国立大学法人|学校法人|生活協同組合)"
 )
+
+# 住所の先頭の都道府県名
+PREFECTURE = "^(北海道|東京都|京都府|大阪府|.{2,3}県)"
 
 # 元の表。データセットどうしが別のバージョンの同じデータセットを読むことがあるので、表ごとに別の接続で読む
 SOURCES = {
@@ -225,18 +229,27 @@ def schools(con: duckdb.DuckDBPyConnection) -> str:
     # 市区町村の児童・生徒数。区の行しか無い政令指定都市は、区の値を使う
     con.execute("""create table pupils as select coalesce(area_code, city_code) as city_code, school_type,
         list({year: year, students: students} order by year) as pupils from pupil where area_code is not null group by all""")
+    # 学校コードの都道府県は設置者のもので、所在地と違う学校がある (区立で千葉県にある学校など)。都道府県は所在地で決め、
+    # 位置から求めた市区町村がその都道府県に無ければ (県境にまたがる敷地など) 空にする
+    con.execute(f"""create table located as
+        with s as (select school_code, prefecture_code, regexp_extract(address, '{PREFECTURE}') as name from school),
+        prefecture as (select name, mode(prefecture_code) as code from s where name <> '' group by name)
+        select school_code, p.code as prefecture_code,
+            if(left(coalesce(c.city_code, ct.city_code), 2) = p.code, coalesce(c.city_code, ct.city_code), null) as city_code
+        from (select school_code, coalesce(p.code, s.prefecture_code) as code from s left join prefecture p using (name)) p
+        left join school_point c using (school_code) left join city_of ct on ct.kind = 'school' and ct.id = school_code""")
     return f"""select s.school_code as id, s.name, p.name_en, s.school_type_code as type_code, s.school_type_name as type,
-            s.establishment, s.campus, s.prefecture_code, coalesce(c.city_code, ct.city_code) as city_code, s.address,
+            s.establishment, s.campus, o.prefecture_code, o.city_code, s.address,
             s.postal_code, c.lat as latitude, c.lng as longitude, p.websites as website_url, p.wikidata_id, s.is_active, s.valid_from,
             s.valid_to, s.as_of_date as as_of,
             (select list({{id: x.school_code, name: x.name}}) from school x
                 where list_contains(s.successor_school_codes, x.school_code)) as successors,
             if(d.id is null, null, {AROUND.replace("a.", "d.")}) as district,
             pu.pupils as city_pupils, {COMMON}
-        from school s left join school_point c using (school_code)
+        from school s join located o using (school_code) left join school_point c using (school_code)
         left join place p on p.source = 'school' and p.source_id = s.school_code
         left join district_around d on d.id = s.school_code {joins("school", "s.school_code")}
-        left join pupils pu on pu.city_code = coalesce(c.city_code, ct.city_code)
+        left join pupils pu on pu.city_code = o.city_code
             and pu.school_type = case s.school_type_code when 'B1' then 'elementary' when 'C1' then 'junior_high' end
         order by 1"""
 
@@ -335,6 +348,10 @@ def lists(folder: Path) -> str:
         -- 検索エンジンに知らせるページ。その学校・駅・病院だけの数字があるもの
         select kind || '/sitemap', count(*), null, list({{id: id, name: null::varchar, detail: null::varchar, value: null::bigint}} order by id)
         from item where has_numbers group by kind
+        union all
+        -- 名前で探すための全件。detail は市区町村コード
+        select 'hospitals/names', count(*), null, list({{id: id, name: name, detail: city_code, value: value}} order by value desc nulls last, name, id)
+        from item where kind = 'hospitals'
         order by 1"""
 
 
