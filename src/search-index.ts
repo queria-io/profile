@@ -93,7 +93,7 @@ const opener = <
     const known = loaded;
     if (known && env.waitUntil && Date.now() - known.at > REFRESH_MS) {
       loaded = { ...known, at: Date.now() };
-      env.waitUntil(load().catch(console.error));
+      env.waitUntil(load().catch(() => console.error("Search index refresh failed")));
     }
     const manifest = known?.manifest ?? (await load());
     const db = await createClient<S["indexes"]>(search, { ...io, manifest, memory });

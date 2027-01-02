@@ -10,7 +10,7 @@
     "self-host": "cf deploy --mode self-host",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "check": "oxlint && oxfmt --check .",
+    "check": "node scripts/check-log-privacy.mjs && oxlint && oxfmt --check .",
     "fix": "oxlint --fix && oxfmt ."
   },
   "dependencies": {

@@ -32,6 +32,7 @@ const get = async (lng: number, lat: number, include?: string) => {
     `${BASE}?latitude=${lat}&longitude=${lng}${include ? `&include=${include}` : ""}`,
   );
   expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
   return (await response.json()) as Point;
 };
 
