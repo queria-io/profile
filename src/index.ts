@@ -169,7 +169,7 @@ app.post("/v1/points/batch", async (c) => {
         sources ??= pointSources(envOf(c), c.get("log"));
         return findPoint(sources, p.longitude, p.latitude, c.get("log"), include).catch(
           (e: unknown) => {
-            console.error(e);
+            console.error(e instanceof TypeError ? "request type error" : "request failed");
             return { point: p, error: { code: "internal", message: "Server error" } };
           },
         );
