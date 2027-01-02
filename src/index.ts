@@ -1,6 +1,7 @@
 // プロファイル API (DESIGN.md)。地域コード・法人番号から、area_profile・company_profile の 1 行を返す。
 // 座標からは、その地点の属性を point_profile から返す。
 // エラーの形・CORS・API キーの照合 (/v1/*) は共通 (src/api)
+import { routePath } from "hono/route";
 import { type ApiBindings, apiApp, reject, rows, waitUntilOf } from "./api/app";
 import { rejectUnknown } from "./api/parameters";
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -124,9 +125,11 @@ app.use("*", async (c, next) => {
   c.set("log", log);
   const started = Date.now();
   await next();
+  if (c.req.path === "/v1/points" || c.req.path === "/v1/points/batch")
+    c.header("Cache-Control", "no-store");
   console.log(
     JSON.stringify({
-      path: new URL(c.req.url).pathname,
+      path: routePath(c),
       status: c.res.status,
       ms: Date.now() - started,
       ...log,
@@ -169,7 +172,7 @@ app.post("/v1/points/batch", async (c) => {
         sources ??= pointSources(envOf(c), c.get("log"));
         return findPoint(sources, p.longitude, p.latitude, c.get("log"), include).catch(
           (e: unknown) => {
-            console.error(e);
+            console.error(e instanceof TypeError ? "request type error" : "request failed");
             return { point: p, error: { code: "internal", message: "Server error" } };
           },
         );

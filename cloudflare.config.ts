@@ -8,7 +8,12 @@ import { bindings, defineConfig } from "cf/config";
 const accountId = "57c6a116efc637fc3f21d0affea15508";
 const compatibilityDate = "2025-12-01";
 const entrypoint = "src/index.ts";
-const observability = { enabled: true, headSamplingRate: 1, logs: { invocationLogs: false } };
+const observability = {
+  enabled: true,
+  headSamplingRate: 1,
+  redactQueryString: true,
+  logs: { invocationLogs: false },
+};
 
 const sources = {
   DATA_URL: bindings.text("https://data.queria.io/"),
