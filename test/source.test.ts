@@ -13,31 +13,49 @@ const ID = "01a21528-e027-797d-8275-97ae1edd1729";
 const COMMIT = `commits/${ID}.json`;
 const tiles = data["fixture/elevation/tiles.parquet"];
 
+const sha256 = async (bytes: Uint8Array) =>
+  `sha256:${Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes))),
+    (n) => n.toString(16).padStart(2, "0"),
+  ).join("")}`;
+
 beforeAll(async () => {
-  const put = (key: string, body: string | ArrayBuffer) => env.DATA.put(ROOT + key, body);
+  const put = (key: string, body: string | ArrayBuffer | Uint8Array) =>
+    env.DATA.put(ROOT + key, body);
+  const manifest = new TextEncoder().encode(
+    JSON.stringify({
+      $schema: "https://fdl.queria.io/profiles/2/datapackage.json",
+      name: "elevation",
+      "fdl:id": "01a21528-0000-7000-8000-000000000000",
+      "fdl:commit": ID,
+      created: "2026-12-25T00:00:00Z",
+      resources: [
+        {
+          name: "main.tiles",
+          // テストの Parquet は field_id を持たないので、fdl-js は列を名前で探す
+          schema: { fields: [{ name: "name", "fdl:id": 1, "fdl:type": "varchar" }] },
+          "fdl:files": [{ path: "tables/main/tiles/a.parquet", rows: 2, bytes: tiles.byteLength }],
+        },
+      ],
+    }),
+  );
   await Promise.all([
     put(
       "datapackage.json",
-      JSON.stringify({ resources: [{ path: COMMIT, "fdl:version": "1.0.0", "fdl:commit": ID }] }),
-    ),
-    put(
-      COMMIT,
       JSON.stringify({
-        $schema: "https://fdl.queria.io/profiles/2/datapackage.json",
-        "fdl:commit": ID,
-        created: "2026-12-25T00:00:00Z",
+        name: "elevation",
         resources: [
           {
-            name: "main.tiles",
-            // テストの Parquet は field_id を持たないので、fdl-js は列を名前で探す
-            schema: { fields: [{ name: "name", "fdl:id": 1, "fdl:type": "varchar" }] },
-            "fdl:files": [
-              { path: "tables/main/tiles/a.parquet", rows: 2, bytes: tiles.byteLength },
-            ],
+            name: "1.0.0",
+            path: COMMIT,
+            hash: await sha256(manifest),
+            "fdl:version": "1.0.0",
+            "fdl:commit": ID,
           },
         ],
       }),
     ),
+    put(COMMIT, manifest),
     put("tables/main/tiles/a.parquet", tiles),
   ]);
 });
@@ -64,6 +82,35 @@ it("ファイル一覧のない目録から標高だけを読み、削除行を�
       Uint8Array.from(atob(value), (c) => c.charCodeAt(0)),
     );
   }
+  const index = await loadIndex(storeAt(env), prefix);
+  const [ref] = filesOf(index, "main.tiles");
+  const rows = await readAll<{ name: string }>(index, ref, { reads: 0, bytes: 0 });
+  expect(rows.map((row) => row.name)).toEqual(["basemap"]);
+});
+
+// 新しい形式は、バージョンの一覧に fdl:version が無く (name がバージョン)、列の一覧に fdl:id が無い
+it("fdl:version と fdl:id のない新しい形式の目録を読む", async () => {
+  const prefix = "iceberg-v2/";
+  const bytes = (value: string) => Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
+  const files = new Map<string, Uint8Array>(
+    Object.entries(iceberg).map(([key, value]) => [key, bytes(value)]),
+  );
+  const without = (key: string, ...names: string[]) =>
+    new TextEncoder().encode(
+      JSON.stringify(JSON.parse(new TextDecoder().decode(files.get(key))), (name, value) =>
+        names.includes(name) ? undefined : value,
+      ),
+    );
+  const list = JSON.parse(
+    new TextDecoder().decode(without("datapackage.json", "fdl:version", "fdl:catalog")),
+  );
+  const [release] = list.resources;
+  const manifest = without(release.path, "fdl:id");
+  release.hash = await sha256(manifest);
+  files.set(release.path, manifest);
+  files.set("datapackage.json", new TextEncoder().encode(JSON.stringify(list)));
+  await Promise.all([...files].map(([key, value]) => env.DATA.put(prefix + key, value)));
+
   const index = await loadIndex(storeAt(env), prefix);
   const [ref] = filesOf(index, "main.tiles");
   const rows = await readAll<{ name: string }>(index, ref, { reads: 0, bytes: 0 });

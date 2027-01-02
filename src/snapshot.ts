@@ -23,7 +23,8 @@ function safe(key: string) {
   );
   return key;
 }
-type Field = { name: string; "fdl:id": number };
+// Newer manifests omit fdl:id. The Iceberg schema always holds the column IDs.
+type Field = { name: string; "fdl:id"?: number };
 type Legacy = { path: string; bytes: number; rows: number; deletes?: Legacy };
 type Table = { name: string; schema?: { fields: Field[] }; "fdl:files"?: Legacy[] };
 type FileRef = {
@@ -35,55 +36,25 @@ type FileRef = {
   fields?: Field[];
 };
 
-// SDK selects the version and enforces withdrawal. Keep legacy commit paths local to the store.
+// SDK selects the version, enforces withdrawal and verifies the manifest against its hash.
 async function release(store: Store, version: string) {
-  const list = await store.text("datapackage.json");
-  if (!list && !/^[a-f0-9-]{36}$/i.test(version)) throw new NotFoundError("datapackage.json");
   const root = "https://snapshot.invalid/";
   const selected = await resolve(root, {
     version,
     fetch: async (url) => {
-      if (url === root + "datapackage.json")
-        return new Response(list, { status: list ? 200 : 404 });
       const key = url.slice(root.length);
-      check(/^datapackage-[a-f0-9-]+\.json$/i.test(key));
-      const body =
-        (await store.text(key)) ??
-        (await store.text("commits/" + key.slice("datapackage-".length)));
-      return new Response(body, { status: body ? 200 : 404 });
+      // Older releases keep the manifest in commits/.
+      check(/^(datapackage|(datapackage-|commits\/)[a-f0-9-]+)\.json$/i.test(key));
+      const text = await store.text(key);
+      if (text === null) throw new NotFoundError(key);
+      return new Response(text);
     },
   });
-  const { commit, hash, id } = selected;
-  const entry =
-    list &&
-    JSON.parse(list).resources.find((r: Record<string, string>) => r["fdl:commit"] === commit);
-  const current = "datapackage-" + commit + ".json",
-    old = "commits/" + commit + ".json";
-  const key = entry?.path ?? current;
-  check(key === current || key === old);
   return {
-    commit,
+    commit: selected.commit,
     async load() {
-      const text = (await store.text(key)) ?? (!entry ? await store.text(old) : null);
-      if (!text) throw new NotFoundError(key);
-      if (hash) {
-        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-        check(
-          hash ===
-            "sha256:" +
-              Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, "0")).join(""),
-        );
-      }
-      const doc = JSON.parse(text);
-      if (doc["fdl:withdrawn"] !== undefined || doc["fdl:expired"] !== undefined)
-        throw new ExpiredError("version unavailable");
-      check(
-        /\/(schemas\/v2\/manifest|profiles\/2\/datapackage)\.json$/.test(doc.$schema) &&
-          doc["fdl:commit"] === commit &&
-          (!id || id === (doc.id ?? doc["fdl:id"])) &&
-          Array.isArray(doc.resources),
-      );
-      return { created: doc.created as string, tables: doc.resources as Table[] };
+      const { created, resources } = await selected.describe();
+      return { created, tables: resources as Table[] };
     },
   };
 }
@@ -93,13 +64,13 @@ async function snapshot(store: Store, commit: string, name: string, table: Table
   const [ns, t] = name.split(".");
   check(/^\w+\.\w+$/.test(name));
   const body = await store.text("rest/" + commit + "/v1/namespaces/" + ns + "/tables/" + t);
-  const fields = table.schema?.fields;
+  const listed = table.schema?.fields;
   if (body === null) {
     // Before catalog mirrors, a descriptor carried data and position-delete Parquet paths.
     const legacy = table["fdl:files"];
     check(Array.isArray(legacy));
     const ref = (f: Legacy) => ({ key: safe(f.path), rows: f.rows, bytes: f.bytes });
-    return legacy.map((f) => ({ ...ref(f), fields, deletes: f.deletes && ref(f.deletes) }));
+    return legacy.map((f) => ({ ...ref(f), fields: listed, deletes: f.deletes && ref(f.deletes) }));
   }
   const response = parseIcebergJson(body);
   const metadata = response.metadata as Parameters<
@@ -116,11 +87,14 @@ async function snapshot(store: Store, commit: string, name: string, table: Table
   const root = base.slice(0, -scope.length);
   const schema = metadata.schemas.find((s) => s["schema-id"] === metadata["current-schema-id"]);
   check(
-    fields &&
+    listed &&
       schema &&
-      fields.length === schema.fields.length &&
-      fields.every((f) => schema.fields.some((c) => c.id === f["fdl:id"] && c.name === f.name)),
+      listed.length === schema.fields.length &&
+      listed.every((f) =>
+        schema.fields.some((c) => c.name === f.name && (f["fdl:id"] ?? c.id) === c.id),
+      ),
   );
+  const fields = schema.fields.map((c) => ({ name: c.name, "fdl:id": c.id }));
   let budget = 32 * 1024 * 1024;
   let puffin: ArrayBuffer | undefined;
   const reader = async (url: string, length?: number) => {
